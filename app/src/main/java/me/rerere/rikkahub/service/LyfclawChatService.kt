@@ -53,11 +53,33 @@ data class LyfclawBot(
     val label: String,
     @SerialName("display_name") val displayName: String = "",
     val runtime: String = "",
+    /** 运行时 bot_id（会话键 / 订阅键里那个）；配置里 direct bot 常无 bot_id，后端解析后回填。 */
+    @SerialName("bot_id") val botId: String = "",
 )
 
 @Serializable
 data class LyfclawBotsResponse(
     val bots: List<LyfclawBot> = emptyList(),
+)
+
+/** 服务端一条会话的摘要（`GET /api/app/sessions` 列表项）。 */
+@Serializable
+data class LyfclawSessionSummary(
+    val id: String,
+    @SerialName("conversation_id") val conversationId: String = "",
+    @SerialName("bot_id") val botId: String = "",
+    @SerialName("bot_label") val botLabel: String = "",
+    val title: String = "",
+    @SerialName("message_count") val messageCount: Int = 0,
+    @SerialName("turn_count") val turnCount: Int = 0,
+    @SerialName("updated_at") val updatedAt: Double = 0.0,
+    @SerialName("principal_id") val principalId: String = "",
+)
+
+@Serializable
+data class LyfclawSessionsResponse(
+    val sessions: List<LyfclawSessionSummary> = emptyList(),
+    val total: Int = 0,
 )
 
 /** 用户可选的一个 agent 运行时（后端白名单项）。id = AGENT_RUNTIME 取值。 */
@@ -193,6 +215,33 @@ class LyfclawChatService(
                 throw Exception("List bots failed: ${resp.code} $body")
             }
             json.decodeFromString(LyfclawBotsResponse.serializer(), body).bots
+        }
+    }
+
+    /**
+     * 拉取当前用户在某 bot 下的会话列表（GET /api/app/sessions）。
+     *
+     * 用于把服务端上「本地还没有」的历史会话导入本地（`ChatService.importLyfclawSessions`）。
+     * `botId` 非空时只回该 bot 的会话（后端按归属 + bot_id 过滤，过滤在分页之前）。
+     */
+    suspend fun listSessions(botId: String, limit: Int = 200): List<LyfclawSessionSummary> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val encodedBot = java.net.URLEncoder.encode(botId, "UTF-8")
+        val request = Request.Builder()
+            .url("$baseUrl/api/app/sessions?limit=$limit&bot_id=$encodedBot")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw Exception("List sessions failed: ${resp.code} $body")
+            }
+            json.decodeFromString(LyfclawSessionsResponse.serializer(), body).sessions
         }
     }
 

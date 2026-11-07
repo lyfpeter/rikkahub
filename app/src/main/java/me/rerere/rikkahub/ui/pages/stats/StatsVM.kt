@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.ai.UsageSource
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -17,6 +20,9 @@ import me.rerere.rikkahub.data.db.dao.SourceUsage
 import me.rerere.rikkahub.data.db.dao.UsageBucket
 import me.rerere.rikkahub.data.db.dao.UsageRecordDAO
 import me.rerere.rikkahub.data.db.dao.UsageTotals
+import me.rerere.rikkahub.service.LyfclawCapabilitiesClient
+import me.rerere.rikkahub.service.LyfclawUsageReport
+import me.rerere.rikkahub.service.LyfclawUsageSummary
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -71,6 +77,7 @@ class StatsVM(
     private val messageNodeDAO: MessageNodeDAO,
     private val usageRecordDAO: UsageRecordDAO,
     private val settingsStore: SettingsStore,
+    private val capabilitiesClient: LyfclawCapabilitiesClient,
 ) : ViewModel() {
 
     private val _stats = MutableStateFlow(AppStats())
@@ -83,10 +90,28 @@ class StatsVM(
     private val _range = MutableStateFlow(UsageRange.MONTH)
     val range = _range.asStateFlow()
 
+    // lyfclaw 模式的套餐 / 配额摘要（本地模式为 null）
+    private val _summary = MutableStateFlow<LyfclawUsageSummary?>(null)
+    val summary = _summary.asStateFlow()
+
+    /** lyfclaw 模式下统计口径改为后端用量，页面据此隐藏本地热力图 / 计数栅格。 */
+    val isLyfclawEnabled = settingsStore.settingsFlow
+        .map { it.isLyfclawEnabled }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, settingsStore.settingsFlow.value.isLyfclawEnabled)
+
     private var usageJob: Job? = null
 
+    private fun isLyfclaw(): Boolean = settingsStore.settingsFlow.value.isLyfclawEnabled
+
     init {
-        viewModelScope.launch { loadStats() }
+        viewModelScope.launch {
+            // lyfclaw 模式：本地会话 / 消息计数无后端对应，直接置零并结束加载
+            if (isLyfclaw()) {
+                _stats.value = AppStats(isLoading = false)
+            } else {
+                loadStats()
+            }
+        }
         loadUsage(_range.value)
     }
 
@@ -129,6 +154,10 @@ class StatsVM(
     }
 
     private fun loadUsage(range: UsageRange) {
+        if (isLyfclaw()) {
+            loadRemoteUsage(range)
+            return
+        }
         usageJob?.cancel()
         usageJob = viewModelScope.launch {
             val today = LocalDate.now()
@@ -160,6 +189,81 @@ class StatsVM(
             )
         }
     }
+
+    /**
+     * lyfclaw 模式的用量：走后端 `/api/app/usage` 系接口，维度固定 `model`
+     * （一次请求即可同时得到时间趋势与按模型排行）。
+     */
+    private fun loadRemoteUsage(range: UsageRange) {
+        usageJob?.cancel()
+        usageJob = viewModelScope.launch {
+            runCatching {
+                val (period, granularity, startDate) = remoteWindow(range)
+                val report = capabilitiesClient.fetchUsageMetrics(
+                    dimension = "model",
+                    granularity = granularity,
+                    period = period,
+                    startDate = startDate,
+                )
+                _summary.value = runCatching { capabilitiesClient.fetchUsageSummary() }.getOrNull()
+                _usage.value = report.toUsageStats(range, byMonth = granularity == "month")
+            }.onFailure {
+                _usage.value = null
+            }
+        }
+    }
+
+    /** 把页面范围映射成后端 `period` / `granularity`（后端 period 是相对窗口，非「最近 N 天」）。 */
+    private fun remoteWindow(range: UsageRange): Triple<String, String, String?> {
+        val today = LocalDate.now()
+        return when (range) {
+            UsageRange.WEEK -> Triple("week", "day", null)
+            UsageRange.MONTH -> Triple("month", "day", null)
+            UsageRange.QUARTER -> Triple("custom", "day", today.minusDays(89).toString())
+            UsageRange.ALL -> Triple("custom", "month", "1970-01-01")
+        }
+    }
+
+    private fun LyfclawUsageReport.toUsageStats(range: UsageRange, byMonth: Boolean): UsageStats {
+        val totals = UsageTotals(
+            promptTokens = aggregated.promptTokens,
+            completionTokens = aggregated.completionTokens,
+            cachedTokens = aggregated.cacheReadTokens,
+        )
+        // items 是按 (维度, 时间桶) 的行；同为 model 维度时按 period 聚合出趋势、按 key 聚合出排行
+        val points = items
+            .groupBy { it.period }
+            .toSortedMap()
+            .map { (period, group) ->
+                UsagePoint(
+                    date = parsePeriod(period, byMonth),
+                    promptTokens = group.sumOf { it.promptTokens },
+                    completionTokens = group.sumOf { it.completionTokens },
+                    cachedTokens = group.sumOf { it.cacheReadTokens },
+                )
+            }
+        val models = items
+            .groupBy { it.dimensionKey }
+            .map { (key, group) ->
+                ModelUsageItem(
+                    name = key.ifBlank { null },
+                    totalTokens = group.sumOf { it.promptTokens + it.completionTokens },
+                )
+            }
+            .sortedByDescending { it.totalTokens }
+        return UsageStats(
+            range = range,
+            totals = totals,
+            points = points,
+            byMonth = byMonth,
+            models = models,
+            sources = emptyList(),
+        )
+    }
+
+    private fun parsePeriod(period: String, byMonth: Boolean): LocalDate = runCatching {
+        if (byMonth) YearMonth.parse(period).atDay(1) else LocalDate.parse(period)
+    }.getOrNull() ?: LocalDate.now()
 
     // 没有用量的日子补 0，柱子才能按日期均匀排开
     private fun dailyPoints(buckets: List<UsageBucket>, start: LocalDate, today: LocalDate): List<UsagePoint> {

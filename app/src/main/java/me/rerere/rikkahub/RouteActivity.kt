@@ -74,8 +74,7 @@ import me.rerere.rikkahub.ui.context.LocalSharedTransitionScope
 import me.rerere.rikkahub.ui.context.LocalTTSState
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
-import me.rerere.rikkahub.ui.hooks.readBooleanPreference
-import me.rerere.rikkahub.ui.hooks.readStringPreference
+import me.rerere.rikkahub.ui.hooks.getOrCreateLyfclawBotConversationId
 import me.rerere.rikkahub.ui.hooks.rememberCustomAsrState
 import me.rerere.rikkahub.ui.hooks.rememberCustomTtsState
 import me.rerere.rikkahub.ui.pages.assistant.AssistantPage
@@ -89,6 +88,7 @@ import me.rerere.rikkahub.ui.pages.extensions.skills.SkillDetailPage
 import me.rerere.rikkahub.ui.pages.memory.MemoryFilePage
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillsPage
 import me.rerere.rikkahub.ui.pages.extensions.mcp.McpServicesPage
+import me.rerere.rikkahub.ui.pages.extensions.plugins.PluginsPage
 import me.rerere.rikkahub.ui.pages.favorite.FavoritePage
 import me.rerere.rikkahub.ui.pages.history.HistoryPage
 import me.rerere.rikkahub.ui.pages.log.LogPage
@@ -248,16 +248,9 @@ class RouteActivity : ComponentActivity() {
 
         val startScreen = if (settings.isLyfclawEnabled) {
             if (settings.lyfclawBotLabel.isNotBlank()) {
-                Screen.Chat(
-                    id = if (readBooleanPreference("create_new_conversation_on_start", true)) {
-                        Uuid.random().toString()
-                    } else {
-                        readStringPreference(
-                            "lastConversationId",
-                            Uuid.random().toString()
-                        ) ?: Uuid.random().toString()
-                    }
-                )
+                // lyfclaw 模式：每个 bot 只有一个固定对话窗口，启动直接回到它，
+                // 历史由 ChatService.syncLyfclawBotHistory 在该对话打开时合并进来。
+                Screen.Chat(id = getOrCreateLyfclawBotConversationId(settings.lyfclawBotLabel))
             } else {
                 Screen.Assistant
             }
@@ -461,6 +454,10 @@ class RouteActivity : ComponentActivity() {
 
                             entry<Screen.McpServices> {
                                 McpServicesPage()
+                            }
+
+                            entry<Screen.Plugins> {
+                                PluginsPage()
                             }
 
                             entry<Screen.SkillDetail> { key ->
@@ -677,6 +674,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object McpServices : Screen
+
+    @Serializable
+    data object Plugins : Screen
 
     // T6: lyfclaw 认证页面
     @Serializable

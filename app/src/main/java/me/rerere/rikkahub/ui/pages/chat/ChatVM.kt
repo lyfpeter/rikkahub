@@ -93,6 +93,13 @@ class ChatVM(
         // 初始化对话
         viewModelScope.launch {
             chatService.initializeConversation(_conversationId)
+            // lyfclaw 模式：该 bot 只有一个对话窗口，打开时把后端全部历史合并进来
+            val settings = settingsStore.awaitLoaded()
+            if (settings.isLyfclawEnabled) {
+                runCatching {
+                    chatService.syncLyfclawBotHistory(_conversationId, settings.lyfclawBotLabel)
+                }
+            }
         }
 
         // lyfclaw 模式：打开会话即常驻订阅后端推送流，实时并入定时任务等结果。

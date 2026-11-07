@@ -65,6 +65,7 @@ import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.bindConfig
 import me.rerere.rikkahub.data.model.cancelInterruptedTools
 import me.rerere.rikkahub.data.model.deleteMessage
@@ -1200,6 +1201,151 @@ class ChatService(
                 }
                 .firstOrNull()
         }
+    }
+
+    // ---- 服务端 → 本地历史同步（rikka 看不到历史根因，2026-11-07）----
+    //
+    // 客户端此前的同步是**只增**的：`doMergeLyfclawMessages` 只把 `createdAt > 水位` 的
+    // assistant 消息追加进「本地已存在」的会话，水位又在每次 Meta/Done 被推到客户端当前时刻
+    // ⇒ 服务端 backlog 永远被过滤掉。现在改为：打开某个 bot 的对话时，把该 bot 在后端的
+    // **所有直聊会话**按时间合并进这一个对话窗口（见 [syncLyfclawBotHistory]）。
+
+    /**
+     * App 启动时把服务端上「本地还没有」的直聊会话导入本地（归入「lyfclaw 历史」文件夹）。
+     *
+     * 只导入当前配置 bot 的 `conv:` 直聊会话（`bot:<botId>:conv:<cid>` 或补归属后的裸键孤儿）；
+     * 已有本地会话（按 scoped 会话键去重）跳过；解析不到 bot_id / 拉不到快照一律跳过，不猜。
+     */
+    /**
+     * 把该 bot 在后端的**所有直聊会话历史**合并进当前对话——每个 bot 只有一个对话窗口。
+     *
+     * 后端同一 bot 可能残留多条会话（历史遗留的每次新建、定时任务会话等），这里把它们按
+     * `createdAt` 排序整段重建本对话的 `messageNodes`，用户在这个唯一对话里就能看到全部历史。
+     * 服务端是该 lyfclaw 会话的唯一权威 ⇒ 整段替换（同时保证不重复、不丢失）；有在途生成时
+     * 本轮跳过。只在打开对话时调用一次，之后新消息仍走原水位增量路径。
+     */
+    suspend fun syncLyfclawBotHistory(conversationId: Uuid, botLabel: String) {
+        val svc = lyfclawChatService ?: return
+        val settings = settingsStore.settingsFlow.value
+        if (!settings.isLyfclawEnabled || botLabel.isBlank()) return
+        val botId = resolveLyfclawBotId(botLabel) ?: run {
+            Log.w(TAG, "syncLyfclawBotHistory: 解析不到 bot_id（bot_label=$botLabel），跳过")
+            return
+        }
+        val summaries = runCatching { svc.listSessions(botId, limit = 200) }.getOrElse { e ->
+            Log.w(TAG, "syncLyfclawBotHistory: listSessions failed: ${e.message}")
+            return
+        }
+        if (summaries.isEmpty()) return
+
+        // 群会话不合并 1:1 历史（群用独立的 grp 键，transcript 不同）
+        val existing = withContext(Dispatchers.IO) { conversationRepo.getConversationById(conversationId) }
+            ?: return
+        if (!existing.config?.groupMemberBotLabels.isNullOrEmpty()) return
+
+        val merged = mutableListOf<Pair<Double, UIMessage>>()
+        for (s in summaries) {
+            if (!isImportableLyfclawConversation(s.id, botId)) continue
+            val payload = loadLyfclawSnapshot(s.id) ?: continue
+            merged += collectSnapshotMessages(payload)
+        }
+        if (merged.isEmpty()) return
+        merged.sortBy { it.first }
+        val nodes = merged.map { it.second.toMessageNode() }
+        val watermark = epochStr(merged.maxOf { it.first })
+
+        withLoadedSession<Unit>(conversationId, createIfMissing = false) { session ->
+            if (session.getJob()?.isActive == true) return@withLoadedSession
+            session.updateMetadata(
+                transform = { conv ->
+                    val cfg = conv.config ?: return@updateMetadata conv
+                    conv.copy(
+                        messageNodes = nodes,
+                        config = cfg.copy(
+                            lyfclawHistoryImported = true,
+                            lyfclawSyncedAt = maxEpoch(cfg.lyfclawSyncedAt, watermark),
+                        ),
+                    )
+                },
+                persist = conversationRepo::updateConversation,
+                expectedIncarnation = session.incarnation,
+            )
+        }
+    }
+
+    /** 解析当前配置 bot 的运行时 bot_id：先扫本地已存 scoped 会话键，再退到后端 `fetchBots`。 */
+    private suspend fun resolveLyfclawBotId(botLabel: String): String? {
+        val fromStored = withContext(Dispatchers.IO) {
+            conversationRepo.getConversationsWithLyfclawSession().asSequence()
+                .mapNotNull { row ->
+                    runCatching {
+                        me.rerere.rikkahub.utils.JsonInstant.decodeFromString<
+                            me.rerere.rikkahub.data.model.ConversationConfig
+                        >(row.config)
+                    }.getOrNull()?.lyfclawSessionId
+                }
+                .mapNotNull { sid ->
+                    // sid = bot:<botId>:conv:<cid>（换台后可能是 bot:<botId>:conv:<cid>#<token>）
+                    if (sid.startsWith("bot:")) {
+                        sid.substringAfter("bot:").substringBefore(":").takeIf { it.isNotBlank() }
+                    } else null
+                }
+                .firstOrNull()
+        }
+        if (fromStored != null) return fromStored
+        return runCatching {
+            lyfclawChatService?.fetchBots()?.firstOrNull { it.label == botLabel }?.botId
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    /** 一次性拉取某会话的全量快照（SSE 首帧），拉不到 → null。 */
+    private suspend fun loadLyfclawSnapshot(sessionId: String): JsonObject? {
+        val svc = lyfclawChatService ?: return null
+        val first = withTimeoutOrNull(15_000) {
+            runCatching { svc.subscribeSession(sessionId).first() }.getOrNull()
+        } ?: return null
+        return (first as? LyfclawSseEvent.Snapshot)?.payload
+    }
+
+    /** 是否属于「当前配置 bot 的直聊会话」：`bot:<botId>:conv:*` 或裸键孤儿；排除 `:user:`/`:external:`。 */
+    private fun isImportableLyfclawConversation(sessionId: String, botId: String): Boolean {
+        val id = sessionId.trim()
+        if (id.isEmpty()) return false
+        if (":" !in id) return true  // 裸键孤儿（补归属后的定时任务历史）
+        return id.startsWith("bot:$botId:conv:")
+    }
+
+    /**
+     * 全量快照 → (createdAt 秒, [UIMessage]) 列表：服务端 node 是「一轮里的 user+assistant+tool」，
+     * 拆成逐条消息，便于跨会话按时间合并进同一个对话。role 只认 user/assistant（服务端已把
+     * tool 行改写进 assistant 的 tool part）；parts 空跳过。
+     */
+    private fun collectSnapshotMessages(payload: JsonObject?): List<Pair<Double, UIMessage>> {
+        val nodes = payload?.get("conversation")?.jsonObject?.get("messageNodes")?.jsonArray
+            ?: return emptyList()
+        val out = mutableListOf<Pair<Double, UIMessage>>()
+        for (el in nodes) {
+            val node = el as? JsonObject ?: continue
+            val messages = node["messages"]?.jsonArray ?: continue
+            for (mEl in messages) {
+                val msg = mEl as? JsonObject ?: continue
+                val role = when (msg["role"]?.jsonPrimitive?.contentOrNull) {
+                    "user" -> MessageRole.USER
+                    "assistant" -> MessageRole.ASSISTANT
+                    else -> continue
+                }
+                val parts = msg["parts"]?.jsonArray
+                    ?.mapNotNull { (it as? JsonObject)?.let(::mapLyfclawPart) }
+                    ?: continue
+                if (parts.isEmpty()) continue
+                val epoch = parseEpochSeconds(msg["createdAt"]?.jsonPrimitive?.contentOrNull)
+                    ?: continue
+                val createdAt = kotlinx.datetime.Instant.fromEpochMilliseconds((epoch * 1000).toLong())
+                    .toLocalDateTime(TimeZone.UTC)
+                out.add(epoch to UIMessage(id = Uuid.random(), role = role, parts = parts, createdAt = createdAt))
+            }
+        }
+        return out
     }
 
     /**

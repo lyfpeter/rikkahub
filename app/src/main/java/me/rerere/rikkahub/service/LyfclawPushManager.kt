@@ -65,6 +65,9 @@ class LyfclawPushManager(
             lastLyfclawToken = settings.lyfclawToken
             if (!settings.isLyfclawEnabled) return@launch
 
+            // 历史不再在启动时导入/回填：每个 bot 只保留一个对话窗口，
+            // 打开该对话时由 ChatService.syncLyfclawBotHistory 把该 bot 的后端历史合并进来。
+
             // App 启动时检查积压消息
             checkPendingMessages()
 

@@ -46,12 +46,18 @@ import me.rerere.rikkahub.data.skills.McpServiceCatalog
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
+import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun McpServicesPage() {
+    // lyfclaw 模式：MCP server 由后端托管，走后端接口
+    if (LocalSettings.current.isLyfclawEnabled) {
+        LyfclawMcpPage()
+        return
+    }
     val vm = koinViewModel<McpServicesVM>()
     val enabledServices by vm.enabledServices.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()

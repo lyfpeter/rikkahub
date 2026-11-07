@@ -7,7 +7,10 @@ import me.rerere.rikkahub.ui.pages.chat.ChatVM
 import me.rerere.rikkahub.ui.pages.debug.DebugVM
 import me.rerere.rikkahub.ui.pages.extensions.PromptVM
 import me.rerere.rikkahub.ui.pages.extensions.QuickMessagesVM
+import me.rerere.rikkahub.ui.pages.extensions.mcp.LyfclawMcpVM
 import me.rerere.rikkahub.ui.pages.extensions.mcp.McpServicesVM
+import me.rerere.rikkahub.ui.pages.extensions.plugins.PluginsVM
+import me.rerere.rikkahub.ui.pages.extensions.skills.LyfclawSkillsVM
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillDetailVM
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillsVM
 import me.rerere.rikkahub.ui.pages.favorite.FavoriteVM
@@ -57,6 +60,9 @@ val viewModelModule = module {
     viewModelOf(::SkillsVM)
     viewModelOf(::SkillDetailVM)
     viewModelOf(::McpServicesVM)
+    viewModelOf(::LyfclawSkillsVM)
+    viewModelOf(::LyfclawMcpVM)
+    viewModelOf(::PluginsVM)
     viewModelOf(::FavoriteVM)
     viewModelOf(::StatsVM)
 }

@@ -38,6 +38,7 @@ import me.rerere.rikkahub.data.remote.SponsorAPI
 import me.rerere.rikkahub.data.sync.BackupManager
 import me.rerere.rikkahub.data.sync.S3Sync
 import me.rerere.rikkahub.data.sync.webdav.WebDavSync
+import me.rerere.rikkahub.service.LyfclawCapabilitiesClient
 import me.rerere.rikkahub.service.LyfclawChatService
 import me.rerere.rikkahub.service.memoryDreamKeepAlive
 import okhttp3.MediaType.Companion.toMediaType
@@ -268,6 +269,8 @@ val dataSourceModule = module {
     single { AuthInterceptor(get(), get()) }
     // T7: lyfclaw 对话服务（使用 OkHttp streaming）
     single { LyfclawChatService(get(), get()) }
+    // lyfclaw 能力面客户端（技能 / 插件 / MCP / 用量）
+    single { LyfclawCapabilitiesClient(get(), get()) }
 
     single {
         S3Sync(

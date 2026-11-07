@@ -78,7 +78,6 @@ import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
-import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
 import me.rerere.rikkahub.ui.components.ui.Greeting
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
@@ -88,7 +87,7 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
 import me.rerere.ui.toast.ToastType
 import me.rerere.rikkahub.ui.hooks.EditStateContent
-import me.rerere.rikkahub.ui.hooks.readStringPreference
+import me.rerere.rikkahub.ui.hooks.getOrCreateLyfclawBotConversationId
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.modifier.onClick
 import me.rerere.rikkahub.utils.navigateToChatPage
@@ -108,7 +107,6 @@ fun ChatDrawerContent(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val toaster = LocalToaster.current
-    val repo = koinInject<ConversationRepository>()
 
     val activity = context as ComponentActivity
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
@@ -161,6 +159,7 @@ fun ChatDrawerContent(
     var folderToDelete by remember { mutableStateOf<Folder?>(null) }
 
     val updateCheckDisabledUntil = settings.displaySetting.updateCheckDisabledUntilEpochMillis
+    val updateState by vm.updateState.collectAsStateWithLifecycle()
     var updateChecksEnabled by remember(updateCheckDisabledUntil) {
         mutableStateOf(updateCheckDisabledUntil <= System.currentTimeMillis())
     }
@@ -187,7 +186,10 @@ fun ChatDrawerContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (updateChecksEnabled && !BuildConfig.IS_PLAY_STORE) {
-                UpdateCard(vm)
+                UpdateCard(
+                    state = updateState,
+                    onDownload = { vm.updateChecker.downloadUpdate(context, it) },
+                )
             }
 
             BackupReminderCard(
@@ -321,14 +323,10 @@ fun ChatDrawerContent(
                             if (bot.label != settings.lyfclawBotLabel) {
                                 vm.updateSettings { it.copy(lyfclawBotLabel = bot.label) }
                             }
+                            // 每个 bot 固定一个对话窗口：点开的就是该 bot 的历史对话
+                            val id = context.getOrCreateLyfclawBotConversationId(bot.label)
                             scope.launch {
-                                val lastId = context.readStringPreference("lastConversationId", null)
-                                val uuid = lastId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-                                if (uuid != null && repo.getConversationById(uuid) != null) {
-                                    navigateToChatPage(navController, uuid)
-                                } else {
-                                    navigateToChatPage(navController, Uuid.random())
-                                }
+                                navigateToChatPage(navController, Uuid.parse(id))
                             }
                         },
                         icon = { Icon(painter = androidx.compose.ui.res.painterResource(me.rerere.rikkahub.R.drawable.ic_stat_rikkahub), contentDescription = null) },

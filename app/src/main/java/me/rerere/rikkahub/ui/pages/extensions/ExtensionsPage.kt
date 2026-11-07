@@ -27,6 +27,7 @@ import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
 
@@ -34,6 +35,8 @@ import me.rerere.rikkahub.utils.plus
 fun ExtensionsPage() {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navController = LocalNavController.current
+    // lyfclaw 模式：快捷消息 / 提示词注入是本地概念，后端无对应，隐藏；插件改为走后端。
+    val isLyfclawEnabled = LocalSettings.current.isLyfclawEnabled
 
     Scaffold(
         topBar = {
@@ -58,18 +61,20 @@ fun ExtensionsPage() {
                 CardGroup(
                     title = { Text(stringResource(R.string.extensions_page_section_extensions)) },
                 ) {
-                    item(
-                        onClick = { navController.navigate(Screen.QuickMessages) },
-                        leadingContent = { CardGroupIcon(HugeIcons.Zap, containerColor = containerColor, contentColor = contentColor) },
-                        headlineContent = { Text(stringResource(R.string.assistant_page_quick_messages)) },
-                        supportingContent = { Text(stringResource(R.string.extensions_page_quick_messages_desc)) },
-                    )
-                    item(
-                        onClick = { navController.navigate(Screen.Prompts) },
-                        leadingContent = { CardGroupIcon(HugeIcons.Book03, containerColor = containerColor, contentColor = contentColor) },
-                        headlineContent = { Text(stringResource(R.string.extensions_page_prompts)) },
-                        supportingContent = { Text(stringResource(R.string.extensions_page_prompts_desc)) },
-                    )
+                    if (!isLyfclawEnabled) {
+                        item(
+                            onClick = { navController.navigate(Screen.QuickMessages) },
+                            leadingContent = { CardGroupIcon(HugeIcons.Zap, containerColor = containerColor, contentColor = contentColor) },
+                            headlineContent = { Text(stringResource(R.string.assistant_page_quick_messages)) },
+                            supportingContent = { Text(stringResource(R.string.extensions_page_quick_messages_desc)) },
+                        )
+                        item(
+                            onClick = { navController.navigate(Screen.Prompts) },
+                            leadingContent = { CardGroupIcon(HugeIcons.Book03, containerColor = containerColor, contentColor = contentColor) },
+                            headlineContent = { Text(stringResource(R.string.extensions_page_prompts)) },
+                            supportingContent = { Text(stringResource(R.string.extensions_page_prompts_desc)) },
+                        )
+                    }
                     item(
                         onClick = { navController.navigate(Screen.Skills) },
                         leadingContent = { CardGroupIcon(HugeIcons.Puzzle, containerColor = containerColor, contentColor = contentColor) },
@@ -82,6 +87,15 @@ fun ExtensionsPage() {
                         headlineContent = { Text(stringResource(R.string.extensions_page_mcp_services)) },
                         supportingContent = { Text(stringResource(R.string.extensions_page_mcp_services_desc)) },
                     )
+                    // lyfclaw 模式：插件由后端管理
+                    if (isLyfclawEnabled) {
+                        item(
+                            onClick = { navController.navigate(Screen.Plugins) },
+                            leadingContent = { CardGroupIcon(HugeIcons.Puzzle, containerColor = containerColor, contentColor = contentColor) },
+                            headlineContent = { Text(stringResource(R.string.extensions_page_plugins)) },
+                            supportingContent = { Text(stringResource(R.string.extensions_page_plugins_desc)) },
+                        )
+                    }
                 }
             }
         }

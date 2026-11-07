@@ -77,6 +77,7 @@ import me.rerere.rikkahub.ui.components.ui.ItemAction
 import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
@@ -85,6 +86,11 @@ import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun SkillsPage() {
+    // lyfclaw 模式：技能在云端，走后端接口
+    if (LocalSettings.current.isLyfclawEnabled) {
+        LyfclawSkillsPage()
+        return
+    }
     val navController = LocalNavController.current
     val vm = koinViewModel<SkillsVM>()
     val skills by vm.skills.collectAsStateWithLifecycle()

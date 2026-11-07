@@ -24,6 +24,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -62,11 +63,18 @@ import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.UsageSource
 import me.rerere.rikkahub.data.db.dao.SourceUsage
+import me.rerere.rikkahub.service.LyfclawUsageSummary
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
+import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import org.koin.androidx.compose.koinViewModel
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -86,6 +94,8 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val usage by vm.usage.collectAsStateWithLifecycle()
     val range by vm.range.collectAsStateWithLifecycle()
+    val isLyfclawEnabled by vm.isLyfclawEnabled.collectAsStateWithLifecycle()
+    val summary by vm.summary.collectAsStateWithLifecycle()
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -116,17 +126,26 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
                 contentPadding = padding + PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item {
-                    HeatmapCard(
-                        requestsPerDay = stats.requestsPerDay,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                }
-                item {
-                    StatsGrid(
-                        stats = stats,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
+                // lyfclaw 模式：本地热力图与计数无后端对应，改为套餐 / 配额摘要
+                if (isLyfclawEnabled) {
+                    summary?.let { plan ->
+                        item {
+                            PlanSummaryCard(summary = plan, modifier = Modifier.padding(horizontal = 8.dp))
+                        }
+                    }
+                } else {
+                    item {
+                        HeatmapCard(
+                            requestsPerDay = stats.requestsPerDay,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
+                    item {
+                        StatsGrid(
+                            stats = stats,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
                 }
                 item {
                     UsageHeader(
@@ -169,6 +188,84 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
         }
     }
 }
+
+@Composable
+private fun PlanSummaryCard(summary: LyfclawUsageSummary, modifier: Modifier = Modifier) {
+    val limits = summary.limits
+    val budget = summary.budget
+    val budgetConfigured = budget.boolean("configured") == true
+    val tokenDim = budget.obj("token")
+    val costDim = budget.obj("cost")
+    val tokenBudget = tokenDim.long("budget") ?: 0L
+    val tokenUsed = tokenDim.long("used") ?: 0L
+    val costBudget = costDim.double("budget") ?: 0.0
+    val costUsed = costDim.double("used") ?: 0.0
+
+    Card(modifier = modifier.fillMaxWidth(), colors = CustomColors.cardColorsOnSurfaceContainer) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.stats_page_plan_title), style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Tag { Text(summary.planCode.ifBlank { "-" }) }
+                if (summary.role.isNotBlank()) {
+                    Tag { Text(summary.role) }
+                }
+            }
+            if (budgetConfigured && (tokenBudget > 0 || costBudget > 0)) {
+                if (tokenBudget > 0) {
+                    BudgetRow(
+                        label = stringResource(R.string.stats_page_plan_monthly_tokens),
+                        used = formatTokens(tokenUsed),
+                        budget = formatTokens(tokenBudget),
+                        fraction = (tokenUsed.toFloat() / tokenBudget).coerceIn(0f, 1f),
+                    )
+                }
+                if (costBudget > 0) {
+                    BudgetRow(
+                        label = stringResource(R.string.stats_page_plan_monthly_cost),
+                        used = "$%.2f".format(costUsed),
+                        budget = "$%.2f".format(costBudget),
+                        fraction = (costUsed / costBudget).toFloat().coerceIn(0f, 1f),
+                    )
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.stats_page_plan_no_budget),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetRow(label: String, used: String, budget: String, fraction: Float) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(
+                text = "$used / $budget",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+private fun JsonObject?.obj(key: String): JsonObject? = this?.get(key) as? JsonObject
+private fun JsonObject?.long(key: String): Long? = (this?.get(key) as? JsonPrimitive)?.longOrNull
+private fun JsonObject?.double(key: String): Double? = (this?.get(key) as? JsonPrimitive)?.doubleOrNull
+private fun JsonObject?.boolean(key: String): Boolean? = (this?.get(key) as? JsonPrimitive)?.booleanOrNull
 
 @Composable
 private fun HeatmapCard(requestsPerDay: Map<LocalDate, Int>, modifier: Modifier = Modifier) {

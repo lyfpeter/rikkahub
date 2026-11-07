@@ -89,6 +89,18 @@ fun Context.readBooleanPreference(key: String, defaultValue: Boolean = false): B
     return getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE).getBoolean(key, defaultValue)
 }
 
+/**
+ * lyfclaw 模式下每个 bot 固定只保留一个对话窗口：bot 标签 → 本地会话 id。
+ * 首次访问时生成并记住，之后点抽屉里的 bot、冷启动都回到同一个对话。
+ */
+fun Context.getOrCreateLyfclawBotConversationId(botLabel: String): String {
+    val key = "lyfclaw_bot_conversation:$botLabel"
+    readStringPreference(key, null)?.let { return it }
+    val id = kotlin.uuid.Uuid.random().toString()
+    writeStringPreference(key, id)
+    return id
+}
+
 fun SharedPreferences.getStringFlowForKey(keyForString: String, defaultValue: String? = null) =
     callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->

@@ -7,9 +7,13 @@ import android.widget.Toast
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -18,6 +22,8 @@ import kotlinx.serialization.json.Json
 import me.rerere.common.http.await
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.BuildConfig
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.service.LyfclawCapabilitiesClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -26,35 +32,54 @@ private const val API_URL = "https://updates.rikka-ai.com/"
 class UpdateChecker(
     private val client: OkHttpClient,
     appScope: AppScope,
+    private val settingsStore: SettingsStore,
+    private val capabilitiesClient: LyfclawCapabilitiesClient,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    val updateState: StateFlow<UiState<UpdateInfo>> = checkUpdate().stateIn(
-        scope = appScope,
-        started = SharingStarted.Lazily,
-        initialValue = UiState.Loading,
+    /** 手动刷新触发器：计数器自增即重查（「关于」页「检查更新」按钮用）。 */
+    private val refreshTrigger = MutableStateFlow(0)
+
+    /**
+     * 更新检查源指纹：只在 lyfclaw 开关 / 地址 / token 或手动刷新变化时才改变，
+     * 避免每次设置写入都触发重查。
+     */
+    private data class SourceKey(
+        val lyfclaw: Boolean,
+        val baseUrl: String,
+        val token: String?,
+        val refresh: Int,
     )
 
-    private fun checkUpdate(): Flow<UiState<UpdateInfo>> = flow {
+    val updateState: StateFlow<UiState<UpdateInfo>> = combine(
+        settingsStore.settingsFlow,
+        refreshTrigger,
+    ) { settings, refresh ->
+        SourceKey(
+            lyfclaw = settings.isLyfclawEnabled,
+            baseUrl = settings.lyfclawBaseUrl,
+            token = settings.lyfclawToken,
+            refresh = refresh,
+        )
+    }.distinctUntilChanged()
+        .flatMapLatest { key -> checkUpdate(key.lyfclaw) }
+        .stateIn(
+            scope = appScope,
+            started = SharingStarted.Lazily,
+            initialValue = UiState.Loading,
+        )
+
+    /** 手动触发一次重新检查（不受 ChatVM 的 snooze 门控影响）。 */
+    fun refresh() {
+        refreshTrigger.value++
+    }
+
+    private fun checkUpdate(lyfclaw: Boolean): Flow<UiState<UpdateInfo>> = flow {
         emit(UiState.Loading)
         emit(
             UiState.Success(
                 data = try {
-                    val response = client.newCall(
-                        Request.Builder()
-                            .url(API_URL)
-                            .get()
-                            .addHeader(
-                                "User-Agent",
-                                "RikkaHub ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}"
-                            )
-                            .build()
-                    ).await()
-                    if (response.isSuccessful) {
-                        json.decodeFromString<UpdateInfo>(response.body.string())
-                    } else {
-                        throw Exception("Failed to fetch update info")
-                    }
+                    if (lyfclaw) fetchFromLyfclaw() else fetchFromUpstream()
                 } catch (e: Exception) {
                     throw Exception("Failed to fetch update info", e)
                 }
@@ -63,6 +88,36 @@ class UpdateChecker(
     }.catch {
         emit(UiState.Error(it))
     }.flowOn(Dispatchers.IO)
+
+    /**
+     * lyfclaw 模式：查自托管更新源。后端未投放 manifest → null，视作「无更新」，
+     * 返回空版本号（[UpdateCard] 会因 `latest <= current` 而不显示卡片）。
+     */
+    private suspend fun fetchFromLyfclaw(): UpdateInfo =
+        capabilitiesClient.fetchAppUpdate() ?: UpdateInfo(
+            version = "",
+            publishedAt = "",
+            changelog = "",
+            downloads = emptyList(),
+        )
+
+    /** 本地模式：保持查上游 RikkaHub feed 不变。 */
+    private suspend fun fetchFromUpstream(): UpdateInfo {
+        val response = client.newCall(
+            Request.Builder()
+                .url(API_URL)
+                .get()
+                .addHeader(
+                    "User-Agent",
+                    "RikkaHub ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}"
+                )
+                .build()
+        ).await()
+        if (!response.isSuccessful) {
+            throw Exception("Failed to fetch update info")
+        }
+        return json.decodeFromString<UpdateInfo>(response.body.string())
+    }
 
     fun downloadUpdate(context: Context, download: UpdateDownload) {
         runCatching {

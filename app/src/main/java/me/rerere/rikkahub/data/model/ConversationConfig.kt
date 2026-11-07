@@ -35,6 +35,9 @@ data class ConversationConfig(
     val lyfclawSyncedAt: String? = null,
     // 后端裸 conversation_id（如 "4010d84e"），用于 bot 级推送事件按 conversation_id 分发到对应本地会话。
     val lyfclawConversationId: String? = null,
+    // 已做过「服务端历史整段回填」（导入的新会话创建时即置 true）。flag 保证每会话只回填一次，
+    // 之后的新消息仍走水位增量路径（doMergeLyfclawMessages）。
+    val lyfclawHistoryImported: Boolean = false,
     // ── 应用内多 Bot 群聊（2026-11-07）──
     // 非空 = 本会话是「群会话」：这些 lyfclaw bot 一起参与，用户可 @ 指定发言人。
     // 群用独立的裸会话 id（`grp-<uuid>`，见 lyfclawGroupConversationId），与 1:1 隔离。
@@ -90,6 +93,7 @@ fun Conversation.withAssistantUpdate(updated: Assistant, settings: Settings): Co
                 lyfclawSessionId = config.lyfclawSessionId,
                 lyfclawSyncedAt = config.lyfclawSyncedAt,
                 lyfclawConversationId = config.lyfclawConversationId,
+                lyfclawHistoryImported = config.lyfclawHistoryImported,
                 groupMemberBotLabels = config.groupMemberBotLabels,
                 lyfclawGroupConversationId = config.lyfclawGroupConversationId,
             ),
