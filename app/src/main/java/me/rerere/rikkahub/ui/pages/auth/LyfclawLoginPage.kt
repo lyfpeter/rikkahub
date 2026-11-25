@@ -107,6 +107,7 @@ fun LyfclawLoginPage(
                                 it.copy(
                                     lyfclawBaseUrl = normalizeLyfclawBaseUrl(baseUrl),
                                     lyfclawToken = resp.session_id,
+                                    lyfclawRefreshToken = resp.refresh_token,
                                     lyfclawUsername = username,
                                     lyfclawBotLabel = "",
                                 )

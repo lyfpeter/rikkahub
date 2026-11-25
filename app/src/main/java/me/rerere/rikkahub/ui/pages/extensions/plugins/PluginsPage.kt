@@ -49,7 +49,7 @@ import org.koin.androidx.compose.koinViewModel
 /**
  * lyfclaw 模式的插件页：插件全在云端，仅允许启停。
  *
- * 列表来自 `GET /api/app/plugins?bot_label=`；启停走 `POST /api/app/plugins/toggle`。
+ * 列表来自 `GET /api/tenant/plugins?bot_label=`；启停走 `POST /api/tenant/plugins/toggle`。
  */
 @Composable
 fun PluginsPage() {

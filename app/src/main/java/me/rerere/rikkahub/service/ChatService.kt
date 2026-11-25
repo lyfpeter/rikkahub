@@ -788,7 +788,7 @@ class ChatService(
     /**
      * T7: lyfclaw 后端对话轮次。
      *
-     * 把用户消息发到 lyfclaw /api/app/chat/direct/stream，解析 SSE 事件流，
+     * 把用户消息发到 lyfclaw /api/tenant/chat/direct/stream，解析 SSE 事件流，
      * 将回复文本增量更新到 session 的 assistant 消息中。
      * Agent 循环/工具执行/记忆管理全部由后端负责。
      */
@@ -1491,7 +1491,7 @@ class ChatService(
     }
 
     /**
-     * 常驻订阅 lyfclaw 会话流（`GET /api/app/sessions/{session_id}/stream`），把定时任务等
+     * 常驻订阅 lyfclaw 会话流（`GET /api/tenant/sessions/{session_id}/stream`），把定时任务等
      * 后端主动投递的结果**实时**并入本地会话。
      *
      * 仅在聊天页打开期间运行：由 [ChatVM] 在 `viewModelScope` 中启动，页面关闭随作用域取消。

@@ -22,7 +22,7 @@ import java.net.URLEncoder
 
 // ============ DTOs ============
 
-/** 一条技能（`GET /api/app/skills` 列表项）。`bot` 是归属的 bot_label（内置技能为空）。 */
+/** 一条技能（`GET /api/tenant/skills` 列表项）。`bot` 是归属的 bot_label（内置技能为空）。 */
 @Serializable
 data class LyfclawSkill(
     val name: String,
@@ -39,7 +39,7 @@ data class LyfclawSkillsResponse(
     val skills: List<LyfclawSkill> = emptyList(),
 )
 
-/** 一个插件（`GET /api/app/plugins` 列表项）。`enabled=null` 表示未覆盖（用平台默认）。 */
+/** 一个插件（`GET /api/tenant/plugins` 列表项）。`enabled=null` 表示未覆盖（用平台默认）。 */
 @Serializable
 data class LyfclawPlugin(
     @SerialName("source_dir") val sourceDir: String,
@@ -63,7 +63,7 @@ data class LyfclawMcpServer(
     @SerialName("timeout_seconds") val timeoutSeconds: Int = 0,
 )
 
-/** `GET /api/app/mcp/{bot_label}` 的完整状态。 */
+/** `GET /api/tenant/mcp/{bot_label}` 的完整状态。 */
 @Serializable
 data class LyfclawMcpState(
     @SerialName("bot_label") val botLabel: String = "",
@@ -74,7 +74,7 @@ data class LyfclawMcpState(
     val limits: JsonObject? = null,
 )
 
-/** `GET /api/app/usage/summary`：套餐上限 / 配额快照 / 月度预算。 */
+/** `GET /api/tenant/usage/summary`：套餐上限 / 配额快照 / 月度预算。 */
 @Serializable
 data class LyfclawUsageSummary(
     @SerialName("tenant_id") val tenantId: String = "",
@@ -85,7 +85,7 @@ data class LyfclawUsageSummary(
     val budget: JsonObject? = null,
 )
 
-/** `GET /api/app/usage/metrics`：按维度 + 粒度的用量汇总。 */
+/** `GET /api/tenant/usage/metrics`：按维度 + 粒度的用量汇总。 */
 @Serializable
 data class LyfclawUsageMetricsItem(
     @SerialName("dimension_key") val dimensionKey: String = "",
@@ -182,7 +182,7 @@ class LyfclawCapabilitiesClient(
     // ---- 技能 ----
 
     suspend fun fetchSkills(): List<LyfclawSkill> = withContext(Dispatchers.IO) {
-        val body = execute(get("/api/app/skills"), "List skills")
+        val body = execute(get("/api/tenant/skills"), "List skills")
         json.decodeFromString(LyfclawSkillsResponse.serializer(), body).skills
     }
 
@@ -193,7 +193,7 @@ class LyfclawCapabilitiesClient(
                 put("source", source)
                 if (!packageId.isNullOrBlank()) put("package_id", packageId)
             }
-            execute(post("/api/app/skills/install", body), "Install skill")
+            execute(post("/api/tenant/skills/install", body), "Install skill")
         }
 
     suspend fun removeSkill(botLabel: String, packageId: String) = withContext(Dispatchers.IO) {
@@ -201,7 +201,7 @@ class LyfclawCapabilitiesClient(
             put("bot_label", botLabel)
             put("package_id", packageId)
         }
-        execute(post("/api/app/skills/remove", body), "Remove skill")
+        execute(post("/api/tenant/skills/remove", body), "Remove skill")
     }
 
     suspend fun setSkillEnabled(botLabel: String, packageId: String, enabled: Boolean) =
@@ -211,13 +211,13 @@ class LyfclawCapabilitiesClient(
                 put("package_id", packageId)
                 put("enabled", enabled)
             }
-            execute(post("/api/app/skills/enable", body), "Toggle skill")
+            execute(post("/api/tenant/skills/enable", body), "Toggle skill")
         }
 
     // ---- 插件 ----
 
     suspend fun fetchPlugins(botLabel: String): List<LyfclawPlugin> = withContext(Dispatchers.IO) {
-        val body = execute(get("/api/app/plugins?bot_label=${encode(botLabel)}"), "List plugins")
+        val body = execute(get("/api/tenant/plugins?bot_label=${encode(botLabel)}"), "List plugins")
         json.decodeFromString(LyfclawPluginsResponse.serializer(), body).plugins
     }
 
@@ -229,13 +229,13 @@ class LyfclawCapabilitiesClient(
                 put("source_dir", sourceDir)
                 put("enabled", enabled?.let { JsonPrimitive(it) } ?: JsonNull)
             }
-            execute(post("/api/app/plugins/toggle", body), "Toggle plugin")
+            execute(post("/api/tenant/plugins/toggle", body), "Toggle plugin")
         }
 
     // ---- MCP ----
 
     suspend fun fetchMcp(botLabel: String): LyfclawMcpState = withContext(Dispatchers.IO) {
-        val body = execute(get("/api/app/mcp/${encode(botLabel)}"), "Get MCP servers")
+        val body = execute(get("/api/tenant/mcp/${encode(botLabel)}"), "Get MCP servers")
         json.decodeFromString(LyfclawMcpState.serializer(), body)
     }
 
@@ -262,14 +262,14 @@ class LyfclawCapabilitiesClient(
             )
             put("disabled", JsonArray(disabled.map { JsonPrimitive(it) }))
         }
-        val resp = execute(put("/api/app/mcp/${encode(botLabel)}/servers", body), "Save MCP servers")
+        val resp = execute(put("/api/tenant/mcp/${encode(botLabel)}/servers", body), "Save MCP servers")
         json.decodeFromString(LyfclawMcpState.serializer(), resp)
     }
 
     suspend fun deleteMcpServer(botLabel: String, name: String): LyfclawMcpState =
         withContext(Dispatchers.IO) {
             val body = execute(
-                delete("/api/app/mcp/${encode(botLabel)}/servers/${encode(name)}"),
+                delete("/api/tenant/mcp/${encode(botLabel)}/servers/${encode(name)}"),
                 "Delete MCP server",
             )
             json.decodeFromString(LyfclawMcpState.serializer(), body)
@@ -278,7 +278,7 @@ class LyfclawCapabilitiesClient(
     // ---- 用量 ----
 
     suspend fun fetchUsageSummary(): LyfclawUsageSummary = withContext(Dispatchers.IO) {
-        val body = execute(get("/api/app/usage/summary"), "Get usage summary")
+        val body = execute(get("/api/tenant/usage/summary"), "Get usage summary")
         json.decodeFromString(LyfclawUsageSummary.serializer(), body)
     }
 
@@ -294,20 +294,20 @@ class LyfclawCapabilitiesClient(
             if (!startDate.isNullOrBlank()) append("&start_date=${encode(startDate)}")
             if (!endDate.isNullOrBlank()) append("&end_date=${encode(endDate)}")
         }
-        val body = execute(get("/api/app/usage/metrics?$query"), "Get usage metrics")
+        val body = execute(get("/api/tenant/usage/metrics?$query"), "Get usage metrics")
         json.decodeFromString(LyfclawUsageReport.serializer(), body)
     }
 
     // ---- App 更新 ----
 
     /**
-     * 拉取自托管更新 manifest（`GET /api/app/app-update`）。
+     * 拉取自托管更新 manifest（`GET /api/tenant/app-update`）。
      *
      * **未投放 → 返回 null**（客户端视作「无更新」，不报错）；其余非 2xx 抛异常。
      * `downloads[].url` 为相对路径（以 `/` 开头）时按当前 baseUrl 补成绝对。
      */
     suspend fun fetchAppUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
-        val resp = okHttpClient.newCall(get("/api/app/app-update")).execute()
+        val resp = okHttpClient.newCall(get("/api/tenant/app-update")).execute()
         resp.use {
             if (resp.code == 404) return@withContext null
             val body = resp.body?.string().orEmpty()

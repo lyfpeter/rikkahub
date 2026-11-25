@@ -28,7 +28,7 @@ data class ConversationConfig(
     val enabledSkills: Set<String> = emptySet(),
     // ── lyfclaw 后端会话对接（2026-11-04 实时推送）──
     // 后端 scoped 会话键 `bot:<bot_id>:conv:<cid>`，用于订阅
-    // `GET /api/app/sessions/{id}/stream` 收定时任务等主动推送。null = 尚未拿到。
+    // `GET /api/tenant/sessions/{id}/stream` 收定时任务等主动推送。null = 尚未拿到。
     val lyfclawSessionId: String? = null,
     // 已并入本地会话的后端消息 createdAt 高水位（ISO8601）。只并入比它更新的
     // assistant 消息，绕开两端消息 id 体系不一致的问题。

@@ -64,7 +64,7 @@ import org.koin.androidx.compose.koinViewModel
 /**
  * lyfclaw 模式的技能页：技能全在云端。
  *
- * 只显示后端 `/api/app/skills` 里归属当前 bot 的技能（以及全平台内置技能），
+ * 只显示后端 `/api/tenant/skills` 里归属当前 bot 的技能（以及全平台内置技能），
  * 启停 / 删除 / 安装都由后端执行。
  */
 @Composable

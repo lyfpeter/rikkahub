@@ -69,6 +69,8 @@ data class Settings(
     // T6: lyfclaw 后端对接配置
     val lyfclawBaseUrl: String = DEFAULT_LYFCLAW_BASE_URL,
     val lyfclawToken: String? = null,
+    /** native 登录返回的 refresh_token，用于 access token 过期时静默续期。 */
+    val lyfclawRefreshToken: String? = null,
     val lyfclawUsername: String = "",
     /** 当前选用的 lyfclaw bot 标签；为空时自动取后端列表第一个 */
     val lyfclawBotLabel: String = "",

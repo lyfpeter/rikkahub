@@ -62,7 +62,7 @@ data class LyfclawBotsResponse(
     val bots: List<LyfclawBot> = emptyList(),
 )
 
-/** 服务端一条会话的摘要（`GET /api/app/sessions` 列表项）。 */
+/** 服务端一条会话的摘要（`GET /api/tenant/sessions` 列表项）。 */
 @Serializable
 data class LyfclawSessionSummary(
     val id: String,
@@ -97,7 +97,7 @@ data class LyfclawRuntimesResponse(
 /**
  * 对接 lyfclaw 后端的核心对话服务。
  *
- * 发消息到 POST /api/app/chat/direct/stream，用 OkHttp streaming 逐行解析 SSE 事件。
+ * 发消息到 POST /api/tenant/chat/direct/stream，用 OkHttp streaming 逐行解析 SSE 事件。
  * lyfclaw 模式下跳过本地 AgentLoop / ChatRequestFactory / ChatToolFactory，
  * Agent 循环、工具执行、记忆管理全部由后端负责。
  */
@@ -111,7 +111,7 @@ class LyfclawChatService(
     }
 
     /**
-     * 创建 bot（POST /api/app/bots）。
+     * 创建 bot（POST /api/tenant/bots）。
      *
      * **不传 label**：标识由后端生成并统一管理，客户端只提供 display_name / system_prompt；
      * 响应里的 `bot.label` 才是后续请求要用的稳定标识。
@@ -123,7 +123,7 @@ class LyfclawChatService(
         val rtPart = if (runtime.isNotBlank()) ""","runtime":"${runtime.replace("\"","\\\"")}"""" else ""
         val body = """{"display_name":"${displayName.replace("\"","\\\"")}","system_prompt":"${systemPrompt.replace("\"","\\\"").replace("\n","\\n")}"$rtPart}"""
         val request = Request.Builder()
-            .url("$baseUrl/api/app/bots")
+            .url("$baseUrl/api/tenant/bots")
             .post(body.toRequestBody("application/json".toMediaType()))
             .header("Authorization", "Bearer $token")
             .build()
@@ -147,7 +147,7 @@ class LyfclawChatService(
         if (runtime != null) parts.add("\"runtime\":\"${runtime.replace("\"","\\\"")}\"")
         val body = "{${parts.joinToString(",")}}"
         val request = Request.Builder()
-            .url("$baseUrl/api/app/bots/$encoded")
+            .url("$baseUrl/api/tenant/bots/$encoded")
             .put(body.toRequestBody("application/json".toMediaType()))
             .header("Authorization", "Bearer $token")
             .build()
@@ -164,7 +164,7 @@ class LyfclawChatService(
         val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
         val encoded = java.net.URLEncoder.encode(botLabel, "UTF-8")
         val request = Request.Builder()
-            .url("$baseUrl/api/app/bots/$encoded")
+            .url("$baseUrl/api/tenant/bots/$encoded")
             .delete()
             .header("Authorization", "Bearer $token")
             .build()
@@ -182,7 +182,7 @@ class LyfclawChatService(
         val encoded = java.net.URLEncoder.encode(botLabel, "UTF-8")
         val body = """{"display_name":"${displayName.replace("\"", "\\\"")}"}"""
         val request = Request.Builder()
-            .url("$baseUrl/api/app/agents/$encoded")
+            .url("$baseUrl/api/tenant/agents/$encoded")
             .put(
                 okhttp3.RequestBody.create(
                     "application/json".toMediaTypeOrNull(),
@@ -204,7 +204,7 @@ class LyfclawChatService(
         val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
 
         val request = Request.Builder()
-            .url("$baseUrl/api/app/chat/direct/bots")
+            .url("$baseUrl/api/tenant/chat/direct/bots")
             .get()
             .header("Authorization", "Bearer $token")
             .build()
@@ -219,7 +219,7 @@ class LyfclawChatService(
     }
 
     /**
-     * 拉取当前用户在某 bot 下的会话列表（GET /api/app/sessions）。
+     * 拉取当前用户在某 bot 下的会话列表（GET /api/tenant/sessions）。
      *
      * 用于把服务端上「本地还没有」的历史会话导入本地（`ChatService.importLyfclawSessions`）。
      * `botId` 非空时只回该 bot 的会话（后端按归属 + bot_id 过滤，过滤在分页之前）。
@@ -231,7 +231,7 @@ class LyfclawChatService(
 
         val encodedBot = java.net.URLEncoder.encode(botId, "UTF-8")
         val request = Request.Builder()
-            .url("$baseUrl/api/app/sessions?limit=$limit&bot_id=$encodedBot")
+            .url("$baseUrl/api/tenant/sessions?limit=$limit&bot_id=$encodedBot")
             .get()
             .header("Authorization", "Bearer $token")
             .build()
@@ -245,14 +245,14 @@ class LyfclawChatService(
         }
     }
 
-    /** 拉取用户可选的 agent 运行时候选（GET /api/app/bots/runtimes，后端白名单）。 */
+    /** 拉取用户可选的 agent 运行时候选（GET /api/tenant/bots/runtimes，后端白名单）。 */
     suspend fun fetchRuntimes(): List<LyfclawRuntime> = withContext(Dispatchers.IO) {
         val settings = settingsStore.settingsFlow.value
         val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
         val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
 
         val request = Request.Builder()
-            .url("$baseUrl/api/app/bots/runtimes")
+            .url("$baseUrl/api/tenant/bots/runtimes")
             .get()
             .header("Authorization", "Bearer $token")
             .build()
@@ -291,7 +291,7 @@ class LyfclawChatService(
         ).toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()
-            .url("$baseUrl/api/app/chat/direct/stream")
+            .url("$baseUrl/api/tenant/chat/direct/stream")
             .post(requestBody)
             .header("Authorization", "Bearer $token")
             .header("Accept", "text/event-stream")
@@ -324,7 +324,7 @@ class LyfclawChatService(
         ).toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()
-            .url("$baseUrl/api/app/chat/group/stream")
+            .url("$baseUrl/api/tenant/chat/group/stream")
             .post(requestBody)
             .header("Authorization", "Bearer $token")
             .header("Accept", "text/event-stream")
@@ -417,7 +417,7 @@ class LyfclawChatService(
     }.flowOn(Dispatchers.IO)
 
     /**
-     * 订阅某个会话的后端推送流（`GET /api/app/sessions/{sessionId}/stream`）。
+     * 订阅某个会话的后端推送流（`GET /api/tenant/sessions/{sessionId}/stream`）。
      *
      * 首帧是当前全量 `snapshot`（进会话即校准），后续为 `node_update`/`snapshot` 实时帧
      * ——定时任务等主动投递的结果即由此秒级送达。`sessionId` 是 **scoped** 键
@@ -432,7 +432,7 @@ class LyfclawChatService(
         val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
 
         val request = Request.Builder()
-            .url("$baseUrl/api/app/sessions/$encoded/stream")
+            .url("$baseUrl/api/tenant/sessions/$encoded/stream")
             .get()
             .header("Authorization", "Bearer $token")
             .header("Accept", "text/event-stream")
@@ -449,7 +449,7 @@ class LyfclawChatService(
     }.flowOn(Dispatchers.IO)
 
     /**
-     * Bot 级 SSE 订阅（`GET /api/app/bots/{bot_label}/stream`）。
+     * Bot 级 SSE 订阅（`GET /api/tenant/bots/{bot_label}/stream`）。
      *
      * 一条连接接收该 bot 下所有会话的定时任务推送。
      * 事件 payload 携带 `conversation_id` 和 `session_id`，由调用方分发到对应会话。
@@ -461,7 +461,7 @@ class LyfclawChatService(
         val encoded = java.net.URLEncoder.encode(botLabel, "UTF-8")
 
         val request = Request.Builder()
-            .url("$baseUrl/api/app/bots/$encoded/stream")
+            .url("$baseUrl/api/tenant/bots/$encoded/stream")
             .get()
             .header("Authorization", "Bearer $token")
             .header("Accept", "text/event-stream")
@@ -537,7 +537,7 @@ sealed class LyfclawSseEvent {
     /**
      * [conversationId] 是后端返回的**裸**外部会话 id（如 `4010d84e`）；
      * [sessionId] 是 **scoped** 会话键 `bot:<bot_id>:conv:<cid>`，用于订阅实时推送流
-     * （订阅端点是 `GET /api/app/sessions/{sessionId}/stream`，与发送端点不同）。
+     * （订阅端点是 `GET /api/tenant/sessions/{sessionId}/stream`，与发送端点不同）。
      */
     data class Meta(val conversationId: String, val sessionId: String? = null) : LyfclawSseEvent()
     /** [transient] = 可原地替换的临时进度帧（前端应丢弃，避免残留转圈文本）。 */

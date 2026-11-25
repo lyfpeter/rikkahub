@@ -191,7 +191,7 @@ class StatsVM(
     }
 
     /**
-     * lyfclaw 模式的用量：走后端 `/api/app/usage` 系接口，维度固定 `model`
+     * lyfclaw 模式的用量：走后端 `/api/tenant/usage` 系接口，维度固定 `model`
      * （一次请求即可同时得到时间趋势与按模型排行）。
      */
     private fun loadRemoteUsage(range: UsageRange) {

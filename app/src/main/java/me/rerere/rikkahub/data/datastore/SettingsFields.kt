@@ -161,6 +161,13 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
             encode = { it },
             decode = { it },
         ),
+        SettingsField(
+            LYFCLAW_REFRESH_TOKEN,
+            Settings::lyfclawRefreshToken,
+            { copy(lyfclawRefreshToken = it) },
+            encode = { it },
+            decode = { it },
+        ),
         plain(LYFCLAW_USERNAME, Settings::lyfclawUsername) { copy(lyfclawUsername = it) },
         plain(LYFCLAW_BOT_LABEL, Settings::lyfclawBotLabel) { copy(lyfclawBotLabel = it) },
 

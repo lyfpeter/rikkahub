@@ -124,12 +124,15 @@ fun LyfclawRegisterPage(
                                 baseUrl,
                                 LyfclawRegisterRequest(inviteCode, username, password, displayName),
                             )
+                            // 注册端点走 Cookie 模式不含 refresh_token，自动用 native login 补取
+                            val loginResp = authClient.login(baseUrl, username, password)
                             settingsStore.update {
                                 it.copy(
                                     lyfclawBaseUrl = normalizeLyfclawBaseUrl(baseUrl),
-                                    lyfclawToken = resp.session_id,
+                                    lyfclawToken = loginResp.session_id,
+                                    lyfclawRefreshToken = loginResp.refresh_token,
                                     lyfclawUsername = username,
-                                    lyfclawBotLabel = "",
+                                    lyfclawBotLabel = resp.bot_label ?: "",
                                 )
                             }
                             onRegisterSuccess()

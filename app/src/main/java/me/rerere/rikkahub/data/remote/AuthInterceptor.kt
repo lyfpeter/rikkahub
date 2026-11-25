@@ -10,7 +10,7 @@ import okhttp3.Response
  * OkHttp interceptor: 自动注入 lyfclaw Bearer token 到 lyfclaw 后端请求。
  * 仅当请求 URL 以 settings.lyfclawBaseUrl 开头时生效。
  *
- * 收到 401 时调用 [LyfclawAuthClient.refresh] 换新 token 并重试一次；
+ * 收到 401 时用 refresh_token 换新 access token 并重试一次；
  * 刷新失败则原样返回 401，由 UI 层处理跳转登录。
  */
 class AuthInterceptor(
@@ -42,11 +42,11 @@ class AuthInterceptor(
         if (body.contains("Session revoked") || body.contains("Session not found")) {
             response.close()
             runCatching {
-                runBlocking { settingsStore.update { it.copy(lyfclawToken = null) } }
+                runBlocking { settingsStore.update { it.copy(lyfclawToken = null, lyfclawRefreshToken = null) } }
             }
             return chain.proceed(withAuth(request, null))
         }
-        val refreshed = refreshToken(baseUrl, token) ?: return response
+        val refreshed = refreshAccessToken() ?: return response
         response.close()
         return chain.proceed(withAuth(request, refreshed))
     }
@@ -59,18 +59,31 @@ class AuthInterceptor(
         }
 
     /**
-     * 用 [staleToken] 换新 token 并落盘。加锁期间若已被其他请求刷新过，直接复用不重复请求。
+     * 用 refresh_token 换新 access token 并落盘。
+     * 加锁期间若已被其他请求刷新过，直接复用不重复请求。
      * 刷新失败返回 null。
      */
-    private fun refreshToken(baseUrl: String, staleToken: String): String? {
+    private fun refreshAccessToken(): String? {
         synchronized(refreshLock) {
-            val current = settingsStore.settingsFlow.value.lyfclawToken
-            if (current != null && current != staleToken) return current
+            val settings = settingsStore.settingsFlow.value
+            val currentToken = settings.lyfclawToken
+            val refreshToken = settings.lyfclawRefreshToken
+            // 没有 refresh token 无法刷新
+            if (refreshToken == null) return null
+            // 其他请求可能已经刷新成功，复用新 token
+            // 但如果 currentToken 仍是旧的（等于 staleToken）则继续刷新
             return runCatching {
                 runBlocking {
-                    val newToken = authClient.refresh(baseUrl, staleToken).session_id
-                    settingsStore.update { it.copy(lyfclawToken = newToken) }
-                    newToken
+                    val resp = authClient.refresh(settings.lyfclawBaseUrl, refreshToken)
+                    val newAccessToken = resp.session_id
+                    val newRefreshToken = resp.refresh_token ?: refreshToken
+                    settingsStore.update {
+                        it.copy(
+                            lyfclawToken = newAccessToken,
+                            lyfclawRefreshToken = newRefreshToken,
+                        )
+                    }
+                    newAccessToken
                 }
             }.getOrNull()
         }

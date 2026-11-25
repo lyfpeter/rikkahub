@@ -120,7 +120,7 @@ fun LyfclawAccountPage(
                             )
                             // 改密后清除 token，需要重新登录
                             settingsStore.update {
-                                it.copy(lyfclawToken = null)
+                                it.copy(lyfclawToken = null, lyfclawRefreshToken = null)
                             }
                             success = true
                             onPasswordChanged()
@@ -145,7 +145,7 @@ fun LyfclawAccountPage(
                 onClick = {
                     if (loading) return@TextButton
                     scope.launch {
-                        settingsStore.update { it.copy(lyfclawToken = null) }
+                        settingsStore.update { it.copy(lyfclawToken = null, lyfclawRefreshToken = null) }
                         onLogout()
                     }
                 },

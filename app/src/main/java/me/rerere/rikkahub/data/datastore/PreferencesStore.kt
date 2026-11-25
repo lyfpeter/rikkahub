@@ -182,6 +182,7 @@ class SettingsStore internal constructor(
         // lyfclaw 后端
         val LYFCLAW_BASE_URL = stringPreferencesKey("lyfclaw_base_url")
         val LYFCLAW_TOKEN = stringPreferencesKey("lyfclaw_token")
+        val LYFCLAW_REFRESH_TOKEN = stringPreferencesKey("lyfclaw_refresh_token")
         val LYFCLAW_USERNAME = stringPreferencesKey("lyfclaw_username")
         val LYFCLAW_BOT_LABEL = stringPreferencesKey("lyfclaw_bot_label")
 
