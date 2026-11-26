@@ -126,7 +126,7 @@ class LyfclawPushManager(
             // 已订阅该 bot 则跳过
             if (botLabel in subscriptions) return@withLock
             Log.i(TAG, "Starting bot-level push subscription for bot=$botLabel")
-            subscriptions[botLabel] = appScope.launch {
+            val job = appScope.launch {
                 try {
                     chatService.subscribeBotPush(
                         botLabel = botLabel,
@@ -139,6 +139,20 @@ class LyfclawPushManager(
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Bot push subscription failed for $botLabel: ${e.message}")
+                }
+            }
+            subscriptions[botLabel] = job
+            // 订阅协程结束后清掉 map 键，否则下次 refresh 会被 "已订阅" 短路，
+            // 推送会一直「假死」到进程重启（401/403 停止后的典型症状）。
+            // 身份校验避免误删期间新建的订阅。
+            job.invokeOnCompletion {
+                appScope.launch {
+                    mutex.withLock {
+                        if (subscriptions[botLabel] === job) {
+                            subscriptions.remove(botLabel)
+                            Log.i(TAG, "Bot push subscription ended for bot=$botLabel")
+                        }
+                    }
                 }
             }
         }

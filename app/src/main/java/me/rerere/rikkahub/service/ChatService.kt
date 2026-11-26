@@ -1146,7 +1146,6 @@ class ChatService(
         onPushEvent: (BotPushEvent) -> Unit,
     ) {
         val svc = lyfclawChatService ?: return
-        val maxRetries = 10
         try {
             svc.subscribeBot(botLabel)
                 .retryWhen { cause, attempt ->
@@ -1156,11 +1155,7 @@ class ChatService(
                         Log.w(TAG, "lyfclaw bot 推送认证失败，停止重连: $msg")
                         return@retryWhen false
                     }
-                    if (attempt >= maxRetries) {
-                        Log.w(TAG, "lyfclaw bot 推送重连次数已达上限 ($maxRetries)，停止")
-                        return@retryWhen false
-                    }
-                    Log.w(TAG, "lyfclaw bot 推送订阅断开 ($attempt/$maxRetries)，准备重连: ${cause.message}")
+                    Log.w(TAG, "lyfclaw bot 推送订阅断开 (attempt=$attempt)，准备重连: ${cause.message}")
                     delay(reconnectDelayMillis(attempt))
                     true
                 }
