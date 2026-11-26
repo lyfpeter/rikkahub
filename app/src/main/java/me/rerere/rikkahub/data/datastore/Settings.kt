@@ -24,6 +24,9 @@ import kotlin.uuid.Uuid
 /** 连接 lyfclaw 后端的默认服务地址。 */
 const val DEFAULT_LYFCLAW_BASE_URL = "https://lyfclaw.asia"
 
+/** 本机 lyfclaw 服务地址（LAN IP + admin/tenant 端口），登录页做成快捷选项。 */
+const val LOCAL_LYFCLAW_BASE_URL = "http://192.168.1.7:8000"
+
 @Serializable
 data class Settings(
     @Transient

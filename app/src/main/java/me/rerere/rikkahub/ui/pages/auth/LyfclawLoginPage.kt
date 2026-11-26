@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -28,9 +30,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.data.datastore.DEFAULT_LYFCLAW_BASE_URL
+import me.rerere.rikkahub.data.datastore.LOCAL_LYFCLAW_BASE_URL
+import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.remote.LyfclawAuthClient
 import me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl
-import me.rerere.rikkahub.data.datastore.SettingsStore
 import org.koin.compose.koinInject
 
 @Composable
@@ -69,7 +73,21 @@ fun LyfclawLoginPage(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(4.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = normalizeLyfclawBaseUrl(baseUrl) == DEFAULT_LYFCLAW_BASE_URL,
+                    onClick = { baseUrl = DEFAULT_LYFCLAW_BASE_URL },
+                    label = { Text("云端") },
+                )
+                FilterChip(
+                    selected = normalizeLyfclawBaseUrl(baseUrl) == LOCAL_LYFCLAW_BASE_URL,
+                    onClick = { baseUrl = LOCAL_LYFCLAW_BASE_URL },
+                    label = { Text("本机") },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
 
             OutlinedTextField(
                 value = username,
