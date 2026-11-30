@@ -1,0 +1,51 @@
+app/src/main/java/me/rerere/rikkahub/ui/pages/stats/StatsVM.kt
+  s_dc28bec49fc5e1::t_3b8a961d1a431b 15
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_dc28bec49fc5e1::t_8983c83280887b 1094
+  s_dc28bec49fc5e1::t_b14a00bb1345c2 1057-1059,1063,1065,1075-1093,1097,1104-1106,1114-1115,1123-1127,1138-1144,1147-1154,1196-1197,1199
+  s_dc28bec49fc5e1::t_ca1fdcc241f655 1107-1113,1116,1155-1195,1198
+  s_dc28bec49fc5e1::t_96cdad0d2803bc 1102,1130-1134
+  s_dc28bec49fc5e1::t_11542b6092c9c7 14-18
+app/src/main/java/me/rerere/rikkahub/service/LyfclawCapabilitiesClient.kt
+  s_dc28bec49fc5e1::t_3b8a961d1a431b 326
+app/src/main/java/me/rerere/rikkahub/utils/RomUtils.kt
+  s_dc28bec49fc5e1::t_3b8a961d1a431b 11
+app/src/main/java/me/rerere/rikkahub/service/LyfclawPushService.kt
+  s_dc28bec49fc5e1::t_3b8a961d1a431b 119-121,134-136
+app/src/main/java/me/rerere/rikkahub/service/FcmTokenManager.kt
+  s_dc28bec49fc5e1::t_3b8a961d1a431b 31
+app/src/main/java/me/rerere/rikkahub/ui/pages/auth/LyfclawLoginPage.kt
+  s_dc28bec49fc5e1::t_d79429a6101f6e 49-50
+  s_dc28bec49fc5e1::t_4b87525a44ae4f 13,30,35,41-46,51,54,59,62,65-77,136-147,170-188
+app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
+  s_dc28bec49fc5e1::t_cdc80185755474 335-345
+  s_dc28bec49fc5e1::t_e6d3e4032fdb70 454-456,458-464,477,479-485
+app/src/main/java/me/rerere/rikkahub/ui/pages/auth/LyfclawRegisterPage.kt
+  s_dc28bec49fc5e1::t_d79429a6101f6e 26,30,35-38,47,50,146-156,160
+  s_dc28bec49fc5e1::t_1f5b2624d12d83 157-159
+  s_dc28bec49fc5e1::t_e6d3e4032fdb70 43
+app/src/main/java/me/rerere/rikkahub/data/db/dao/ConversationDAO.kt
+  s_dc28bec49fc5e1::t_3b8a961d1a431b 145-147
+app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/AssistantVM.kt
+  s_dc28bec49fc5e1::t_3b8a961d1a431b 167
+app/src/main/java/me/rerere/rikkahub/ui/pages/backup/BackupVM.kt
+  s_dc28bec49fc5e1::t_3b8a961d1a431b 19-20
+app/src/main/java/me/rerere/rikkahub/data/files/FilesManager.kt
+  s_dc28bec49fc5e1::t_3b8a961d1a431b 25-27,197-199,387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "6da79bb15724fe1f2719b1ae1bc7113c818522a8",
+  "prompts": {},
+  "sessions": {
+    "s_dc28bec49fc5e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224f4-327c-7d20-8978-1859d7412b3c",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
