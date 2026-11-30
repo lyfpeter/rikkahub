@@ -1,0 +1,67 @@
+app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
+  s_3fb81287d29208::t_f7bcee9f3f3c8d 77,91,251-253,459-462,678-680
+app/src/main/java/me/rerere/rikkahub/data/model/ConversationConfig.kt
+  s_3fb81287d29208::t_c8566bddea6492 38-40,96
+app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
+  s_3fb81287d29208::t_a3b81225853d43 41-42
+app/src/main/java/me/rerere/rikkahub/di/DataSourceModule.kt
+  s_3fb81287d29208::t_569710bf5d3feb 41,272-273
+app/src/main/java/me/rerere/rikkahub/di/ViewModelModule.kt
+  s_3fb81287d29208::t_e98085e6af8fdb 10,12-13,63-65
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_3fb81287d29208::t_e7362e98f7b6a2 68,1206-1350
+app/src/main/java/me/rerere/rikkahub/service/LyfclawCapabilitiesClient.kt
+  s_3fb81287d29208::t_2deba20c30d010 1-326
+app/src/main/java/me/rerere/rikkahub/service/LyfclawChatService.kt
+  s_3fb81287d29208::t_a28c5360f753e3 56-57,65-84,221-247
+app/src/main/java/me/rerere/rikkahub/service/LyfclawPushManager.kt
+  s_3fb81287d29208::t_55a4dac733e8f0 68-70
+app/src/main/java/me/rerere/rikkahub/ui/components/ui/UpdateCard.kt
+  s_3fb81287d29208::t_a39fe22ad93939 42,44,55-59,63,90,130
+app/src/main/java/me/rerere/rikkahub/ui/hooks/SharedPreferences.kt
+  s_3fb81287d29208::t_c9e9e3b39ef258 92-103
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatDrawer.kt
+  s_3fb81287d29208::t_ab60f898281398 90,162,189-192,326-327,329
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
+  s_3fb81287d29208::t_15dcbca522c191 96-102
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/ExtensionsPage.kt
+  s_3fb81287d29208::t_48695ebd94971f 30,38-39,64-77,90-98
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/mcp/LyfclawMcpPage.kt
+  s_3fb81287d29208::t_0f0345cc3539e4 1-368
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/mcp/McpServicesPage.kt
+  s_3fb81287d29208::t_b142ced273331c 49,56-60
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/plugins/PluginsPage.kt
+  s_3fb81287d29208::t_0281b8a0f3da83 1-195
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/skills/LyfclawSkillsPage.kt
+  s_3fb81287d29208::t_a4f55313a596d1 1-349
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/skills/SkillsPage.kt
+  s_3fb81287d29208::t_3ed18e5846e380 80,89-93
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingAboutPage.kt
+  s_3fb81287d29208::t_92c07e90eb1344 18,45,59,61,64,67,74-75,207-233
+app/src/main/java/me/rerere/rikkahub/ui/pages/stats/StatsPage.kt
+  s_3fb81287d29208::t_70005f107d4ed1 27,66,70,73-77,97-98,129-148,192-269
+app/src/main/java/me/rerere/rikkahub/ui/pages/stats/StatsVM.kt
+  s_3fb81287d29208::t_657a20bf0d84a6 8,11-12,23-25,80,93-101,104-105,107-114,157-160,193-267
+app/src/main/java/me/rerere/rikkahub/utils/UpdateChecker.kt
+  s_3fb81287d29208::t_17336044186cb4 10,14-16,25-26,35-36,40-51,54-77,82,92-121
+app/src/main/res/values-zh/strings.xml
+  s_3fb81287d29208::t_bb46977cf90446 9-10,1816-1841
+app/src/main/res/values/strings.xml
+  s_3fb81287d29208::t_3f4adada833b54 9-10,1821-1846
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "a3afd472083992a1104f2656f8df87d9533c7f89",
+  "prompts": {},
+  "sessions": {
+    "s_3fb81287d29208": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9eafe541-67e0-4160-9fa6-c29691f63a7c",
+        "model": "unknown"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
