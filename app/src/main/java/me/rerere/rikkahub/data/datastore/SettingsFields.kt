@@ -124,22 +124,6 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         json(S3_CONFIG, Settings::s3Config) { copy(s3Config = it) },
         json(UPLOAD_S3_CONFIG, Settings::uploadS3Config) { copy(uploadS3Config = it) },
 
-        // TTS
-        json(TTS_PROVIDERS, Settings::ttsProviders) { copy(ttsProviders = it) },
-        uuid(SELECTED_TTS_PROVIDER, Settings::selectedTTSProviderId) { copy(selectedTTSProviderId = it) },
-        plain(DEFAULT_TTS_PLAYBACK_SPEED, Settings::defaultTTSPlaybackSpeed) { copy(defaultTTSPlaybackSpeed = it) },
-
-        // ASR
-        json(ASR_PROVIDERS, Settings::asrProviders) { copy(asrProviders = it) },
-        SettingsField(
-            SELECTED_ASR_PROVIDER,
-            Settings::selectedASRProviderId,
-            { copy(selectedASRProviderId = it) },
-            // 没选时不存这个 key
-            encode = { it?.toString() },
-            decode = { Uuid.parse(it) },
-        ),
-
         // 提示词注入
         json(MODE_INJECTIONS, Settings::modeInjections) { copy(modeInjections = it) },
         json(LOREBOOKS, Settings::lorebooks) { copy(lorebooks = it) },

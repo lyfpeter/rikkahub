@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.ui.VoiceMessageMetadata
+import me.rerere.ai.ui.toMetadata
 import me.rerere.common.android.Logging
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.db.entity.ManagedFileEntity
@@ -33,6 +35,9 @@ class FilesManager(
 ) {
     companion object {
         private const val TAG = "FilesManager"
+
+        /** 录音条产出的音频 MIME（WAV，与 [me.rerere.rikkahub.data.voice.VoiceAudioRecorder] 一致）。 */
+        private const val VOICE_MIME = "audio/wav"
     }
 
     suspend fun saveManagedFromUri(
@@ -252,6 +257,43 @@ class FilesManager(
             url = file.toUri().toString(),
             fileName = "pasted_text.txt",
             mime = "text/plain"
+        )
+    }
+
+    /**
+     * 把录音条产出的临时 WAV 复制进托管的 `upload` 目录，返回带元数据的 [UIMessagePart.Audio]。
+     *
+     * 语音气泡靠这个本地文件回放（不上云），所以必须落在 [FileFolders.UPLOAD] 并登记，
+     * 这样删消息时 [deleteChatFiles] 能一并清理，磁盘用量统计也算得上。
+     *
+     * @param sourceFile 录音器写在 cache 目录的临时 WAV
+     * @param durationMs 录音时长（毫秒）
+     * @param amplitudes 整段波形包络，写入 metadata 供气泡绘制
+     */
+    fun createChatVoiceFile(
+        sourceFile: File,
+        durationMs: Long,
+        amplitudes: List<Float>,
+    ): UIMessagePart.Audio {
+        val dir = context.filesDir.resolve(FileFolders.UPLOAD)
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        val fileName = buildUuidFileName(displayName = "voice.wav", mimeType = VOICE_MIME)
+        val target = dir.resolve(fileName)
+        sourceFile.copyTo(target, overwrite = true)
+        trackManagedFile(
+            folder = FileFolders.UPLOAD,
+            file = target,
+            displayName = "voice.wav",
+            mimeType = VOICE_MIME,
+        )
+        return UIMessagePart.Audio(
+            url = target.toUri().toString(),
+            metadata = VoiceMessageMetadata(
+                durationMs = durationMs,
+                amplitudes = amplitudes,
+            ).toMetadata(),
         )
     }
 

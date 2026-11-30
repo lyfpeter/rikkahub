@@ -50,8 +50,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,9 +64,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -81,9 +79,7 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import me.rerere.ai.provider.Model
-import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.ui.UIMessagePart
-import me.rerere.asr.ASRStatus
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowUp02
@@ -104,14 +100,10 @@ import me.rerere.rikkahub.ui.components.ui.KeepScreenOn
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionManager
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionRecordAudio
 import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
-import me.rerere.rikkahub.ui.context.LocalASRState
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
-import me.rerere.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
-import me.rerere.rikkahub.ui.pages.chat.VoicePhase
-import me.rerere.rikkahub.ui.pages.chat.VoiceSessionState
 import kotlin.uuid.Uuid
 
 @Composable
@@ -136,9 +128,8 @@ fun ChatInput(
     onBeginEditQueuedMessage: (Uuid) -> QueuedMessage? = { null },
     onFinishEditQueuedMessage: (Uuid, List<UIMessagePart>?) -> Unit = { _, _ -> },
     onResumeMessageQueue: () -> Unit = {},
-    onStartVoiceMode: (() -> Unit)? = null,
-    voiceState: VoiceSessionState = VoiceSessionState(),
-    onStopVoiceMode: () -> Unit = {},
+    // 录音条「发送」回调：把音频产出 + 转写文本作为一轮消息提交（音频供气泡回放，文本供后端）
+    onVoiceMessageSend: (VoiceMessageSendRequest) -> Unit = {},
 ) {
     val toaster = LocalToaster.current
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -166,34 +157,36 @@ fun ChatInput(
         if (loading && state.isEmpty()) onCancelClick() else onLongSendClick()
     }
 
-    val asr = LocalASRState.current
-    val asrState by asr.state.collectAsState()
-    val hapticFeedback = LocalHapticFeedback.current
-    val soundEffectPlayer: SoundEffectPlayer = koinInject()
-    LaunchedEffect(Unit) {
-        soundEffectPlayer.preload(R.raw.asr_start, R.raw.asr_stop)
-    }
+    // 语音：本地录音 → 上传后端 → 后端 STT（客户端不做任何转写）
+    val lyfclawChatService: me.rerere.rikkahub.service.LyfclawChatService = koinInject()
+    val voiceRecorder = rememberVoiceMessageRecorderState(
+        transcribe = { file ->
+            val botLabel = settings.lyfclawBotLabel.ifBlank {
+                lyfclawChatService.fetchBots().firstOrNull()?.label.orEmpty()
+            }
+            if (botLabel.isBlank()) throw IllegalStateException("lyfclaw 后端没有可用的 bot")
+            val path = lyfclawChatService.uploadAudio(botLabel, file)
+            lyfclawChatService.transcribe(path)
+        },
+    )
     val asrPermission = rememberPermissionState(PermissionRecordAudio)
     PermissionManager(permissionState = asrPermission)
     var voiceInputMode by remember { mutableStateOf(false) }
-    var asrBaseText by remember { mutableStateOf("") }
-    LaunchedEffect(asrState.status) {
-        when (asrState.status) {
-            ASRStatus.Listening -> {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                soundEffectPlayer.play(R.raw.asr_start)
-            }
-
-            ASRStatus.Stopping -> {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                soundEffectPlayer.play(R.raw.asr_stop)
-            }
-
-            else -> {}
+    // 组件销毁时确保录音条释放麦克风
+    DisposableEffect(voiceRecorder) {
+        onDispose { voiceRecorder.dispose() }
+    }
+    // 进入语音模式即自动开录（权限已授予时）；未授予则等用户授权后点录音条
+    LaunchedEffect(voiceInputMode, asrPermission.allRequiredPermissionsGranted) {
+        if (voiceInputMode &&
+            asrPermission.allRequiredPermissionsGranted &&
+            voiceRecorder.phase == VoiceRecorderPhase.Idle
+        ) {
+            voiceRecorder.start()
         }
     }
-    LaunchedEffect(asrState.errorMessage) {
-        asrState.errorMessage?.takeIf { it.isNotBlank() }?.let { message ->
+    LaunchedEffect(voiceRecorder.errorMessage) {
+        voiceRecorder.errorMessage?.takeIf { it.isNotBlank() }?.let { message ->
             toaster.show(message = message, type = ToastType.Error)
         }
     }
@@ -246,25 +239,42 @@ fun ChatInput(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (voiceState.phase != VoicePhase.Off) {
-                        VoiceModeRow(
-                            state = voiceState,
-                            onStop = onStopVoiceMode,
-                            onRetry = { onStartVoiceMode?.invoke() },
-                        )
-                        androidx.compose.material3.HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        )
-                    }
                     if (state.messageContent.isNotEmpty()) {
                         MediaFileInputRow(state = state)
                     }
 
                     if (voiceInputMode) {
-                        HoldToTalkButton(
-                            onResult = { text ->
+                        VoiceMessageRecorder(
+                            phase = voiceRecorder.phase,
+                            elapsedMs = voiceRecorder.elapsedMs,
+                            amplitudes = voiceRecorder.amplitudes,
+                            transcript = voiceRecorder.transcript,
+                            onStart = {
+                                if (!asrPermission.allRequiredPermissionsGranted) {
+                                    asrPermission.requestPermissions()
+                                } else {
+                                    voiceRecorder.start()
+                                }
+                            },
+                            onStop = {
+                                voiceRecorder.stop()
+                            },
+                            onDelete = {
+                                voiceRecorder.delete()
                                 voiceInputMode = false
-                                state.setMessageText(text)
+                            },
+                            onSend = {
+                                val text = voiceRecorder.transcript.trim()
+                                val recording = voiceRecorder.recording
+                                if (text.isNotEmpty() && recording != null) {
+                                    // 先把产出交给调用方（它会同步把音频复制进托管目录），
+                                    // 复位会删掉 cache 里的临时录音，顺序不能反
+                                    voiceInputMode = false
+                                    onVoiceMessageSend(
+                                        VoiceMessageSendRequest(recording = recording, transcript = text)
+                                    )
+                                    voiceRecorder.reset()
+                                }
                             },
                         )
                     } else {
@@ -283,24 +293,8 @@ fun ChatInput(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            // Reasoning
-                            if (chatModel?.abilities?.contains(ModelAbility.REASONING) == true) {
-                                ReasoningButton(
-                                    reasoningLevel = assistant.reasoningLevel,
-                                    onUpdateReasoningLevel = {
-                                        onUpdateAssistant(assistant.copy(reasoningLevel = it))
-                                    },
-                                    onlyIcon = true,
-                                )
-                            }
-
-                        }
+                        // 推理等级由后端按 bot 配置决定；客户端不再持有模型能力清单，这里不再显示本地切换入口
+                        Spacer(modifier = Modifier.weight(1f))
 
                         ActionIconButton(
                             onClick = onMoreClick
@@ -311,25 +305,27 @@ fun ChatInput(
                             )
                         }
 
-                        if (!voiceState.isActive) {
-                            ActionIconButton(
-                                onClick = {
-                                    voiceInputMode = !voiceInputMode
-                                    if (voiceInputMode && !asrPermission.allRequiredPermissionsGranted) {
-                                        asrPermission.requestPermissions()
-                                    }
+                        ActionIconButton(
+                            onClick = {
+                                if (voiceInputMode) {
+                                    // 退出语音模式：丢弃未发送的录音
+                                    voiceRecorder.delete()
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = if (voiceInputMode) HugeIcons.Keyboard else HugeIcons.Voice,
-                                    contentDescription = stringResource(R.string.asr_button_content_description),
-                                    tint = if (voiceInputMode) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
+                                voiceInputMode = !voiceInputMode
+                                if (voiceInputMode && !asrPermission.allRequiredPermissionsGranted) {
+                                    asrPermission.requestPermissions()
+                                }
                             }
+                        ) {
+                            Icon(
+                                imageVector = if (voiceInputMode) HugeIcons.Keyboard else HugeIcons.Voice,
+                                contentDescription = stringResource(R.string.asr_button_content_description),
+                                tint = if (voiceInputMode) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
                         }
 
                         if (loading) {
@@ -337,7 +333,7 @@ fun ChatInput(
                         }
 
                         AnimatedVisibility(
-                            visible = !voiceInputMode && !asrState.isRecording,
+                            visible = !voiceInputMode,
                             enter = fadeIn() + scaleIn(),
                             exit = fadeOut() + scaleOut(),
                         ) {

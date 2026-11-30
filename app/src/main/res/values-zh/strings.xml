@@ -12,6 +12,14 @@
   <string name="app_name">lyfclaw</string>
   <string name="asr_button_content_description">语音识别</string>
   <string name="asr_button_stop">停止</string>
+  <string name="voice_message_tap_to_record">点击录制语音消息</string>
+  <string name="voice_message_listening">正在聆听…</string>
+  <string name="voice_message_transcribing">正在转写…</string>
+  <string name="voice_message_empty">未识别到语音</string>
+  <string name="voice_message_stop">停止录音</string>
+  <string name="voice_message_delete">放弃本次录音</string>
+  <string name="voice_message_send">发送语音消息</string>
+  <string name="voice_message_play">播放语音消息</string>
   <string name="assistant_detail_basic_desc">配置名称、头像、模型和参数</string>
   <string name="assistant_detail_extensions_desc">管理提示词注入、世界书和技能等扩展</string>
   <string name="assistant_detail_local_tools_desc">启用本地工具（如 JavaScript 引擎）</string>

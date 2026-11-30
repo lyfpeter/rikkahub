@@ -39,10 +39,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import me.rerere.ai.agent.AgentEvent
-import me.rerere.ai.agent.AgentFinishReason
-import me.rerere.ai.agent.RetryAttempt
-import me.rerere.ai.agent.runAgent
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.ui.SpeakerSnapshot
@@ -53,11 +49,6 @@ import me.rerere.ai.ui.isEmptyInputMessage
 import me.rerere.common.android.Logging
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.R
-import me.rerere.rikkahub.data.ai.ChatRequestFactory
-import me.rerere.rikkahub.data.ai.ChatTurnContext
-import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
-import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
-import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.event.AppEvent
@@ -116,19 +107,16 @@ class ChatService(
     private val appEventBus: AppEventBus,
     private val settingsStore: SettingsStore,
     private val conversationRepo: ConversationRepository,
-    private val requestFactory: ChatRequestFactory,
-    private val memoryConsolidationScheduler: MemoryConsolidationScheduler,
-    private val metaGenerator: ConversationMetaGenerator,
     private val filesManager: FilesManager,
     private val folderRepository: FolderRepository,
-    // T7: lyfclaw 后端对接（可选，为 null 时走本地 AgentLoop）
+    // lyfclaw 后端对话服务（唯一生成通道）
     private val lyfclawChatService: LyfclawChatService? = null,
     // 后台推送管理器——通过 Koin 懒加载避免循环依赖
     private val lazyPushManager: kotlin.Lazy<LyfclawPushManager>? = null,
 ) {
     /** 一轮生成的结果 */
     private sealed interface TurnResult {
-        data class Finished(val reason: AgentFinishReason) : TurnResult
+        data class Finished(val awaitingApproval: Boolean) : TurnResult
 
         /** 没能完成：错误已经报告给用户，消息队列也已暂停 */
         data object Failed : TurnResult
@@ -160,7 +148,6 @@ class ChatService(
             Conversation.ofId(id, assistantId = settingsStore.settingsFlow.value.getCurrentAssistant().id)
         },
         onGenerationFinished = ::onSessionGenerationFinished,
-        onSessionRemoved = memoryConsolidationScheduler::onConversationLeft,
     )
 
     // 错误状态
@@ -455,27 +442,21 @@ class ChatService(
                 session.flush()
                 session.submittingMessage = null
 
-                // 开始补全
-                // T7: lyfclaw 分流 — 已配置 lyfclaw 后端时走 SSE 流式，否则走本地 AgentLoop
+                // 开始补全：生成统一由 lyfclaw 后端负责（SSE 流式）
                 val result = if (queued.answer) {
-                    val settings = settingsStore.settingsFlow.value
-                    if (settings.isLyfclawEnabled && lyfclawChatService != null) {
-                        runLyfclawTurn(session, processedContent)
-                    } else {
-                        runTurn(session)
-                    }
+                    runLyfclawTurn(session, processedContent)
                 } else {
                     null
                 }
 
-                // lyfclaw 模式下 runLyfclawTurn 不会走到 runTurn 内部的标题生成，需要单独触发
+                // 标题由后端能力接管后不再本地生成，这里只在完成后刷新一次列表态
                 if (result is TurnResult.Finished) {
                     sessionManager.launchWithSession(conversationId) { generateTitle(conversationId) }
                 }
 
                 queued.reply?.completeWith(runCatching {
                     check(result != TurnResult.Failed) { context.getString(R.string.chat_page_voice_generation_failed) }
-                    check((result as? TurnResult.Finished)?.reason !is AgentFinishReason.AwaitingApproval) {
+                    check((result as? TurnResult.Finished)?.awaitingApproval != true) {
                         context.getString(R.string.chat_page_voice_tool_approval)
                     }
                     session.state.value.currentMessages
@@ -523,9 +504,6 @@ class ChatService(
                     val node = session.state.value.getMessageNodeByMessageId(messageId)
                         ?: return@launchGenerationJob
 
-                    val settings = settingsStore.settingsFlow.value
-                    val isLyfclaw = settings.isLyfclawEnabled && lyfclawChatService != null
-
                     if (node.role == MessageRole.USER) {
                         session.tryUpdate { conversation ->
                             val index = conversation.messageNodes.indexOfFirst { it.id == node.id }
@@ -534,34 +512,26 @@ class ChatService(
                             conversation.copy(messageNodes = conversation.messageNodes.take(index + 1))
                         } ?: return@launchGenerationJob
                         session.flush()
-                        if (isLyfclaw) {
-                            runLyfclawTurn(session, node.currentMessage.parts)
-                        } else {
-                            runTurn(session)
-                        }
+                        runLyfclawTurn(session, node.currentMessage.parts)
                     } else {
-                        if (isLyfclaw) {
-                            // lyfclaw 模式下重新生成助手消息：找到它对应的用户消息内容
-                            val conversation = session.state.value
-                            val nodeIndex = conversation.messageNodes.indexOfFirst { it.id == node.id }
-                            val userNode = conversation.messageNodes
-                                .take(nodeIndex)
-                                .lastOrNull { it.role == MessageRole.USER }
-                            val userContent = userNode?.currentMessage?.parts ?: emptyList()
-                            // 群会话 v1 只支持「整轮重跑」：丢掉该用户消息之后的所有发言人节点，再整组重跑
-                            val isGroup = conversation.config?.groupMemberBotLabels.orEmpty().isNotEmpty()
-                            if (isGroup && userNode != null) {
-                                session.tryUpdate { conv ->
-                                    val userIdx = conv.messageNodes.indexOfFirst { it.id == userNode.id }
-                                    if (userIdx == -1) null
-                                    else conv.copy(messageNodes = conv.messageNodes.take(userIdx + 1))
-                                } ?: return@launchGenerationJob
-                                session.flush()
-                            }
-                            runLyfclawTurn(session, userContent)
-                        } else {
-                            runTurn(session, regenerateNodeId = node.id)
+                        // 重新生成助手消息：找到它对应的用户消息内容
+                        val conversation = session.state.value
+                        val nodeIndex = conversation.messageNodes.indexOfFirst { it.id == node.id }
+                        val userNode = conversation.messageNodes
+                            .take(nodeIndex)
+                            .lastOrNull { it.role == MessageRole.USER }
+                        val userContent = userNode?.currentMessage?.parts ?: emptyList()
+                        // 群会话 v1 只支持「整轮重跑」：丢掉该用户消息之后的所有发言人节点，再整组重跑
+                        val isGroup = conversation.config?.groupMemberBotLabels.orEmpty().isNotEmpty()
+                        if (isGroup && userNode != null) {
+                            session.tryUpdate { conv ->
+                                val userIdx = conv.messageNodes.indexOfFirst { it.id == userNode.id }
+                                if (userIdx == -1) null
+                                else conv.copy(messageNodes = conv.messageNodes.take(userIdx + 1))
+                            } ?: return@launchGenerationJob
+                            session.flush()
                         }
+                        runLyfclawTurn(session, userContent)
                     }
 
                     _generationDoneFlow.emit(conversationId)
@@ -608,9 +578,14 @@ class ChatService(
                             ?: return@afterPreviousGeneration
                         session.flush()
 
-                        // Only continue generation when all pending tools are handled
+                        // 审批结果写回后，把这一轮重新交给后端继续；本地不再执行 Agent 循环
                         if (!updated.isAwaitingToolApproval) {
-                            runTurn(session)
+                            val conversation = session.state.value
+                            val userContent = conversation.messageNodes
+                                .lastOrNull { it.role == MessageRole.USER }
+                                ?.currentMessage?.parts
+                                ?: emptyList()
+                            runLyfclawTurn(session, userContent)
                         }
 
                         _generationDoneFlow.emit(conversationId)
@@ -622,148 +597,6 @@ class ChatService(
 
             session.setJob(job, cancelPrevious = false)
         }
-    }
-
-    // ---- 生成回复 ----
-
-    /**
-     * 生成一轮回复：请求模型、执行工具，直到模型不再调用工具、有工具需要审批或达到步数上限。
-     *
-     * 默认接着当前分支的末尾回复；[regenerateNodeId] 不为空时只发送这个节点之前的消息，回复作为它的新分支。
-     * 发送的最后一条是助手消息时从它继续（比如审批之后），回复写回那条消息。
-     * 失败时报告错误、暂停消息队列并返回 [TurnResult.Failed]；取消时直接抛出。
-     */
-    private suspend fun runTurn(session: ConversationSession, regenerateNodeId: Uuid? = null): TurnResult {
-        val conversationId = session.id
-        // 先清理上一轮状态；确定历史后，仅为真正的续写恢复消息 ID。
-        session.replyMessageId.value = null
-        // 生成开始前失败时通知只用来取消 Live Update，用不到发送者名称
-        var senderName = ""
-        try {
-            val settings = settingsStore.awaitLoaded()
-            // 清掉上一轮的建议；没法继续执行的工具调用发给模型会被拒绝，先去掉。
-            // 重新生成时只清理要发给模型的节点，被重新生成的节点保持原样，旧回复留作分支
-            val conversation = session.update { latest ->
-                val untilNode = regenerateNodeId
-                    ?.let { nodeId -> latest.messageNodes.indexOfFirst { it.id == nodeId } }
-                    ?.takeIf { it != -1 }
-                    ?: latest.messageNodes.size
-                latest.copy(chatSuggestions = emptyList()).withoutUnresumableToolCalls(untilNode)
-            }
-
-            val nodes = conversation.messageNodes
-            val history = if (regenerateNodeId != null) {
-                val index = nodes.indexOfFirst { it.id == regenerateNodeId }
-                check(index != -1) { "Message node $regenerateNodeId not found" }
-                conversation.currentMessages.take(index)
-            } else {
-                conversation.currentMessages
-            }
-            val replyNodeId = when {
-                history.lastOrNull()?.role == MessageRole.ASSISTANT -> nodes[history.lastIndex].id
-                regenerateNodeId != null -> regenerateNodeId
-                else -> Uuid.random()
-            }
-            // 接着上一条助手消息写时就是它，否则等第一次输出。要在 createContext 之前换掉，
-            // 它会挂起也可能失败，期间或失败后不能还指着上一轮的回复
-            session.replyMessageId.value = history.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }?.id
-
-            val turn = requestFactory.createContext(settings, conversation)
-            senderName = if (turn.assistant.useAssistantAvatar) {
-                turn.assistant.name.ifEmpty { context.getString(R.string.assistant_page_default_assistant) }
-            } else {
-                turn.model.displayName
-            }
-
-            val (request, hooks) = requestFactory.createAgent(turn, history, session.processingStatus)
-            var finishReason: AgentFinishReason? = null
-            try {
-                runAgent(request, hooks).flowOn(Dispatchers.IO).collect { event ->
-                    when (event) {
-                        is AgentEvent.MessageUpdated -> {
-                            // 生成过程中只有网络重试的提示会留着，收到新内容说明重试已经成功
-                            session.processingStatus.value = null
-                            session.update { it.upsertMessage(replyNodeId, event.message) }
-                            session.replyMessageId.value = event.message.id
-                            // 通知等边缘副作用由 ChatNotificationManager 消费；
-                            // tryEmit 不挂起，事件丢失只影响单次通知更新，不能反压生成链
-                            appEventBus.tryEmit(
-                                AppEvent.ChatGenerationUpdate(conversationId, event.message, senderName)
-                            )
-                        }
-
-                        is AgentEvent.Retrying -> {
-                            logRetry(event.attempt)
-                            session.processingStatus.value = retryStatus(event.attempt)
-                        }
-
-                        is AgentEvent.Finished -> {
-                            Log.i(TAG, "runTurn: finished (${event.reason})")
-                            finishReason = event.reason
-                        }
-                    }
-                }
-            } finally {
-                withContext(NonCancellable) {
-                    session.processingStatus.value = null
-                    // 可能被取消了，或者意外结束，兜底保存
-                    val finished = session.finishGeneration()
-                    // 生成结束：取消 Live Update 通知，后台时发送完成通知
-                    appEventBus.emit(
-                        AppEvent.ChatGenerationEnded(
-                            conversationId = conversationId,
-                            senderName = senderName,
-                            contentPreview = finished.currentMessages.lastOrNull()
-                                ?.toText()?.take(50)?.trim() ?: "",
-                        )
-                    )
-                }
-            }
-
-            val reason = checkNotNull(finishReason)
-            // 等待审批时这一轮还没结束，标题、建议和记忆整理等审批之后再做
-            if (reason !is AgentFinishReason.AwaitingApproval) {
-                sessionManager.launchWithSession(conversationId) { generateTitle(conversationId) }
-                sessionManager.launchWithSession(conversationId) { generateSuggestion(conversationId) }
-                if (turn.assistant.enableMemory) memoryConsolidationScheduler.onTurnFinished(session.state.value)
-            }
-            return TurnResult.Finished(reason)
-        } catch (e: CancellationException) {
-            appEventBus.tryEmit(AppEvent.ChatGenerationEnded(conversationId, senderName, null))
-            throw e
-        } catch (e: Exception) {
-            // 兜底取消 Live Update 通知（生成开始前失败时上面的 finally 不会执行）
-            appEventBus.tryEmit(AppEvent.ChatGenerationEnded(conversationId, senderName, null))
-            session.messageQueue.pause()
-            e.printStackTrace()
-            addError(e, conversationId, title = context.getString(R.string.error_title_generation))
-            Logging.log(TAG, "runTurn: $e")
-            Logging.log(TAG, e.stackTraceToString())
-            return TurnResult.Failed
-        }
-    }
-
-    private fun logRetry(attempt: RetryAttempt) {
-        Log.w(
-            TAG,
-            "Provider connection failed, retrying in ${attempt.delay} (${attempt.retry}/${attempt.maxRetries})",
-            attempt.cause,
-        )
-    }
-
-    private fun retryStatus(attempt: RetryAttempt): String {
-        val reason = when (attempt.cause) {
-            is UnknownHostException -> R.string.chat_generation_network_unknown_host
-            is SocketTimeoutException -> R.string.chat_generation_network_timeout
-            is ConnectException, is NoRouteToHostException -> R.string.chat_generation_network_unreachable
-            else -> R.string.chat_generation_network_disconnected
-        }
-        return context.getString(
-            R.string.chat_generation_network_retrying,
-            context.getString(reason),
-            attempt.retry,
-            attempt.maxRetries,
-        )
     }
 
     private suspend fun finishInterruptedPendingTools(session: ConversationSession) {
@@ -896,7 +729,8 @@ class ChatService(
                     }
                 }
             }
-            return TurnResult.Finished(me.rerere.ai.agent.AgentFinishReason.Completed)
+            // lyfclaw 后端不跑本地工具审批，这一轮到此结束
+            return TurnResult.Finished(awaitingApproval = false)
         } catch (e: Exception) {
             e.printStackTrace()
             reportFailure(session, e, R.string.error_title_send_message)
@@ -1012,7 +846,7 @@ class ChatService(
                 }
             }
             session.flush()
-            return TurnResult.Finished(me.rerere.ai.agent.AgentFinishReason.Completed)
+            return TurnResult.Finished(awaitingApproval = false)
         } catch (e: Exception) {
             e.printStackTrace()
             reportFailure(session, e, R.string.error_title_send_message)
@@ -1764,18 +1598,14 @@ class ChatService(
             if (!force && !settings.enableAutoTitle) return@withLoadedSession
 
             runCatching {
-                val title = if (settings.isLyfclawEnabled) {
-                    // lyfclaw 模式下没有本地快速模型，用第一条用户消息摘要作为标题
-                    conversation.currentMessages
-                        .firstOrNull { it.role == MessageRole.USER }
-                        ?.toText()
-                        ?.take(20)
-                        ?.trim()
-                        ?.ifBlank { null }
-                        ?: "新聊天"
-                } else {
-                    metaGenerator.generateTitle(settings, conversation)
-                }
+                // 瘦客户端不再持有本地快速模型：标题取第一条用户消息的摘要
+                val title = conversation.currentMessages
+                    .firstOrNull { it.role == MessageRole.USER }
+                    ?.toText()
+                    ?.take(20)
+                    ?.trim()
+                    ?.ifBlank { null }
+                    ?: "新聊天"
                 // 只写标题这一列：这时可能已经在生成下一轮，不能把还没生成完的内容一起落库。
                 // 生成期间会话被删除的话不写入
                 session.updateMetadata(
@@ -1795,96 +1625,10 @@ class ChatService(
         }
     }
 
-    // ---- 生成建议 ----
-
-    private suspend fun generateSuggestion(conversationId: Uuid): Unit = withContext(Dispatchers.IO) {
-        sessionManager.withSession<Unit>(conversationId) { session ->
-            runCatching {
-                val settings = settingsStore.awaitLoaded()
-                if (!settings.enableSuggestion) return@runCatching
-
-                // 上一轮的建议在这一轮开始时已经清掉了
-                ensureInitialized(session)
-                val incarnation = session.incarnation
-                val suggestions = metaGenerator.generateSuggestions(settings, session.state.value)
-                    ?: return@runCatching
-
-                // 只写建议这一列，理由同标题
-                session.updateMetadata(
-                    transform = { it.copy(chatSuggestions = suggestions) },
-                    persist = { conversationRepo.updateChatSuggestions(conversationId, suggestions) },
-                    expectedIncarnation = incarnation,
-                )
-            }.onFailure {
-                it.printStackTrace()
-            }
-        }
-    }
-
     // ---- 压缩对话历史 ----
-
-    /**
-     * 把上一个检查点之后的消息压缩成摘要检查点。
-     *
-     * [keepRecentMessages] 为 0 时压缩全部消息，请求和上一轮对话前缀一致，缓存命中最好；
-     * 大于 0 时最近的这些消息不参与压缩、留在检查点之后，对话已经超出模型上下文、整段发不出去时用来缩小压缩请求。
-     */
-    suspend fun compressConversation(
-        conversationId: Uuid,
-        additionalPrompt: String,
-        keepRecentMessages: Int = 0,
-    ): Result<Unit> = runCatching {
-        withLoadedSession<Unit>(conversationId) { session ->
-            // 生成中的回复还没写完，压缩不到它，检查点也不能插到它前面
-            check(!session.isGenerating) { context.getString(R.string.chat_page_compress_blocked_generating) }
-
-            val conversation = session.state.value
-            val nodes = conversation.messageNodes
-            val checkpointIndex = nodes.indexOfLast { it.currentMessage.isContextCheckpoint }
-            // 压缩范围是 (checkpointIndex, endIndex)，之后的节点原样保留
-            val endIndex = nodes.size - keepRecentMessages.coerceAtLeast(0)
-            // 上一个检查点之后没有可压缩的消息
-            if (endIndex <= checkpointIndex + 1) {
-                throw IllegalStateException(
-                    context.getString(
-                        if (keepRecentMessages > 0) {
-                            R.string.chat_page_compress_not_enough_messages
-                        } else {
-                            R.string.chat_page_compress_nothing_to_compress
-                        }
-                    )
-                )
-            }
-            // 未完成的工具调用没有结果，请求会被服务端拒绝；压到检查点之前也再不会执行。
-            // 保留区里的不发给压缩请求，压缩后照常留在检查点之后，不用检查
-            check(nodes.subList(checkpointIndex + 1, endIndex).none { node ->
-                node.currentMessage.getTools().any { it.isPending || it.canResumeExecution }
-            }) { context.getString(R.string.chat_page_compress_handle_pending_tools) }
-
-            // 必须和对话用同一个模型、同一套请求组装，才能命中提示词缓存
-            val turn = requestFactory.createContext(settingsStore.awaitLoaded(), conversation)
-            val summary = requestFactory.generateCompressionSummary(
-                turn = turn,
-                messages = conversation.currentMessages.take(endIndex),
-                compressPrompt = buildCompressPrompt(
-                    additionalPrompt = additionalPrompt,
-                    locale = Locale.getDefault().displayName,
-                ),
-            )
-
-            // 原消息原样保留，摘要插在压缩范围的最后一条消息之后。摘要生成期间对话可能已变化，
-            // 因此按节点定位插入到最新状态。
-            session.update { latest ->
-                check(!session.isGenerating) { context.getString(R.string.chat_page_compress_blocked_generating) }
-                val updated = latest.insertContextCheckpoint(
-                    afterNodeId = nodes[endIndex - 1].id,
-                    summary = summary,
-                ) ?: throw IllegalStateException(context.getString(R.string.chat_page_compress_conversation_changed))
-                updated.copy(chatSuggestions = emptyList())
-            }
-            session.flush()
-        }
-    }
+    //
+    // 上下文压缩依赖本地模型请求，瘦客户端已不再持有该能力；后端负责会话上下文治理，
+    // 因此这里不再提供本地压缩入口。（历史检查点仍原样渲染。）
 
     // ---- 聊天页配置 ----
 
@@ -1914,7 +1658,9 @@ class ChatService(
 
     /**
      * 切换搜索方式，传 null 的一项保持不变。
-     * 模型内置搜索在会话开始前是模型自身的开关，开始后固定在会话上。
+     *
+     * 瘦客户端不再持有本地模型清单，模型内置搜索开关（`builtInSearch`）只作为历史配置透传保存，
+     * 不再回写 `providers`；真正的检索由后端负责。
      */
     suspend fun updateChatSearch(
         conversationId: Uuid,
@@ -1939,31 +1685,12 @@ class ChatService(
                 )
                 return@withLoadedSession
             }
+            if (enableWebSearch == null) return@withLoadedSession
             settingsStore.update { settings ->
                 val assistant = settings.getAssistantOf(conversation)
-                val model = settings.getChatModelOf(conversation)
                 settings.copy(
-                    assistants = if (enableWebSearch == null) {
-                        settings.assistants
-                    } else {
-                        settings.assistants.map {
-                            if (it.id == assistant.id) it.copy(enableWebSearch = enableWebSearch) else it
-                        }
-                    },
-                    providers = if (builtInSearch == null || model == null) {
-                        settings.providers
-                    } else {
-                        settings.providers.map { provider ->
-                            provider.editModel(
-                                model.copy(
-                                    tools = if (builtInSearch) {
-                                        model.tools + BuiltInTools.Search
-                                    } else {
-                                        model.tools - BuiltInTools.Search
-                                    }
-                                )
-                            )
-                        }
+                    assistants = settings.assistants.map {
+                        if (it.id == assistant.id) it.copy(enableWebSearch = enableWebSearch) else it
                     },
                 )
             }
@@ -2165,7 +1892,6 @@ class ChatService(
         // 新会话直接落库，打开时再从数据库加载
         val forkConversation = conversationStore.prepareWrite()(fork)
         conversationRepo.insertConversation(forkConversation)
-        memoryConsolidationScheduler.onConversationForked(forkConversation)
         return forkConversation
     }
 

@@ -61,7 +61,7 @@ import me.rerere.hugeicons.stroke.Rocket01
 import me.rerere.hugeicons.stroke.Upload02
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
-import me.rerere.rikkahub.data.ai.UsageSource
+import me.rerere.rikkahub.data.datastore.UsageSource
 import me.rerere.rikkahub.data.db.dao.SourceUsage
 import me.rerere.rikkahub.service.LyfclawUsageSummary
 import me.rerere.rikkahub.ui.components.nav.BackButton

@@ -10,6 +10,14 @@
   <string name="app_name">lyfclaw</string>
   <string name="asr_button_content_description">音声認識</string>
   <string name="asr_button_stop">停止</string>
+  <string name="voice_message_tap_to_record">タップしてボイスメッセージを録音</string>
+  <string name="voice_message_listening">聞き取り中…</string>
+  <string name="voice_message_transcribing">文字起こし中…</string>
+  <string name="voice_message_empty">音声を認識できませんでした</string>
+  <string name="voice_message_stop">録音を停止</string>
+  <string name="voice_message_delete">この録音を破棄</string>
+  <string name="voice_message_send">ボイスメッセージを送信</string>
+  <string name="voice_message_play">ボイスメッセージを再生</string>
   <string name="assistant_detail_basic_desc">名前、アバター、モデル、パラメータを設定</string>
   <string name="assistant_detail_extensions_desc">プロンプトインジェクション、ロアブック、スキルを管理</string>
   <string name="assistant_detail_local_tools_desc">JavaScriptエンジンなどのローカルツールを有効化</string>

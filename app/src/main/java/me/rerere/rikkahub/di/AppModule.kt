@@ -5,9 +5,6 @@ import com.google.firebase.analytics.analytics
 import com.google.firebase.crashlytics.crashlytics
 import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.AppScope
-import me.rerere.rikkahub.data.ai.ChatRequestFactory
-import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
-import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.service.ChatFloatingTracker
 import me.rerere.rikkahub.service.ChatNotificationManager
@@ -20,7 +17,6 @@ import me.rerere.rikkahub.utils.EmojiUtils
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.rikkahub.utils.SoundEffectPlayer
 import me.rerere.rikkahub.utils.UpdateChecker
-import me.rerere.tts.provider.TTSManager
 import org.koin.dsl.module
 
 val appModule = module {
@@ -28,10 +24,6 @@ val appModule = module {
 
     single {
         AppEventBus()
-    }
-
-    single {
-        LocalTools(get(), get(), get(), get())
     }
 
     single {
@@ -49,10 +41,6 @@ val appModule = module {
 
     single<EmojiData> {
         EmojiUtils.loadEmoji(get())
-    }
-
-    single {
-        TTSManager(get())
     }
 
     single {
@@ -98,35 +86,12 @@ val appModule = module {
     }
 
     single {
-        ChatToolFactory(
-            memoryRepository = get(),
-            conversationRepository = get(),
-            localTools = get(),
-            skillManager = get(),
-        )
-    }
-
-    single {
-        ChatRequestFactory(
-            context = get(),
-            providerManager = get(),
-            usageRecorder = get(),
-            chatToolFactory = get(),
-            memoryRepository = get(),
-            templateTransformer = get(),
-        )
-    }
-
-    single {
         ChatService(
             context = get(),
             appScope = get(),
             appEventBus = get(),
             settingsStore = get(),
             conversationRepo = get(),
-            requestFactory = get(),
-            memoryConsolidationScheduler = get(),
-            metaGenerator = get(),
             filesManager = get(),
             folderRepository = get(),
             lyfclawChatService = get(),

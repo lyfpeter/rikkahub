@@ -2,44 +2,18 @@ package me.rerere.rikkahub.data.datastore
 
 /** 读盘后和每次修改后都要过一遍，保证内存里的设置始终是规整的。 */
 internal fun Settings.normalized(): Settings =
-    withBuiltInDefaults().withoutInvalidReferences().withValuesInRange()
+    withBuiltInDefaults().withoutInvalidReferences()
 
-// 补齐缺失的内置提供商/助手/TTS，内置提供商的描述信息始终以代码里的为准
+// 补齐缺失的内置助手；提供商列表已不再内置，原样保留（见 Settings.providers 注释）
 internal fun Settings.withBuiltInDefaults(): Settings {
-    var providers = this.providers.ifEmpty { DEFAULT_PROVIDERS }.toMutableList()
-    DEFAULT_PROVIDERS.forEach { defaultProvider ->
-        if (providers.none { it.id == defaultProvider.id }) {
-            providers.add(defaultProvider.copyProvider())
-        }
-    }
-    providers = providers.map { provider ->
-        val defaultProvider = DEFAULT_PROVIDERS.find { it.id == provider.id }
-        if (defaultProvider != null) {
-            provider.copyProvider(
-                builtIn = defaultProvider.builtIn,
-                description = defaultProvider.description,
-                shortDescription = defaultProvider.shortDescription,
-            )
-        } else {
-            provider
-        }
-    }.toMutableList()
     val assistants = this.assistants.ifEmpty { DEFAULT_ASSISTANTS }.toMutableList()
     DEFAULT_ASSISTANTS.forEach { defaultAssistant ->
         if (assistants.none { it.id == defaultAssistant.id }) {
             assistants.add(defaultAssistant.copy())
         }
     }
-    val ttsProviders = this.ttsProviders.ifEmpty { DEFAULT_TTS_PROVIDERS }.toMutableList()
-    DEFAULT_TTS_PROVIDERS.forEach { defaultTTSProvider ->
-        if (ttsProviders.none { provider -> provider.id == defaultTTSProvider.id }) {
-            ttsProviders.add(defaultTTSProvider.copyProvider())
-        }
-    }
     return copy(
-        providers = providers,
         assistants = assistants,
-        ttsProviders = ttsProviders,
     )
 }
 
@@ -50,7 +24,6 @@ internal fun Settings.withoutInvalidReferences(): Settings {
     val validLorebookIds = settings.lorebooks.map { it.id }.toSet()
     val validQuickMessageIds = settings.quickMessages.map { it.id }.toSet()
     val validModelIds by lazy { settings.providers.flatMap { it.models }.mapTo(HashSet()) { it.id } }
-    val asrProviders = settings.asrProviders.distinctBy { it.id }
     return settings.copy(
         providers = settings.providers.distinctBy { it.id }.map { provider ->
             provider.copyProvider(models = provider.models.distinctBy { model -> model.id })
@@ -71,18 +44,9 @@ internal fun Settings.withoutInvalidReferences(): Settings {
                 }.toSet()
             )
         },
-        ttsProviders = settings.ttsProviders.distinctBy { it.id },
-        asrProviders = asrProviders,
-        selectedASRProviderId = settings.selectedASRProviderId
-            ?.takeIf { id -> asrProviders.any { provider -> provider.id == id } }
-            ?: asrProviders.firstOrNull()?.id,
         favoriteModels = settings.favoriteModels.filter { it in validModelIds },
         modeInjections = settings.modeInjections.distinctBy { it.id },
         lorebooks = settings.lorebooks.distinctBy { it.id },
         quickMessages = settings.quickMessages.distinctBy { it.id },
     )
 }
-
-private fun Settings.withValuesInRange(): Settings = copy(
-    defaultTTSPlaybackSpeed = defaultTTSPlaybackSpeed.coerceIn(0.5f, 2.0f),
-)

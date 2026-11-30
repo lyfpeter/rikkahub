@@ -117,6 +117,21 @@ data class DiffMetadata(
 ) : PartMetadata
 
 /**
+ * 本地录制的语音消息（[UIMessagePart.Audio]）元数据：气泡回放所需的时长与整段波形。
+ *
+ * 音频文件本身只留在本地（设计稿 `docs/plans/voice-chained-mode-2026-11-30.md` §4.1.1：α-0 不上云），
+ * 出站请求只带转写文本，因此这些字段**不会**发给任何 provider；它只服务气泡渲染。
+ * 波形是录音时逐帧 RMS 抽稀后的归一化包络（0f..1f），长度与录音时长无关，固定约 32 柱。
+ */
+@Serializable
+data class VoiceMessageMetadata(
+    @SerialName("voice_duration_ms")
+    val durationMs: Long? = null,
+    @SerialName("voice_amplitudes")
+    val amplitudes: List<Float>? = null,
+) : PartMetadata
+
+/**
  * 将 metadata 解析为类型化的 [PartMetadata], 解析失败或 metadata 为 null 时返回 null
  *
  * 由于 json 配置了 ignoreUnknownKeys, 不同 provider 的 metadata 互不干扰

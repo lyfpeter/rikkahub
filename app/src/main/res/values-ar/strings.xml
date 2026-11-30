@@ -10,6 +10,14 @@
   <string name="app_name">lyfclaw</string>
   <string name="asr_button_content_description">التعرف على الكلام</string>
   <string name="asr_button_stop">إيقاف</string>
+  <string name="voice_message_tap_to_record">اضغط لتسجيل رسالة صوتية</string>
+  <string name="voice_message_listening">جارٍ الاستماع…</string>
+  <string name="voice_message_transcribing">جارٍ النسخ…</string>
+  <string name="voice_message_empty">لم يتم التعرف على الكلام</string>
+  <string name="voice_message_stop">إيقاف التسجيل</string>
+  <string name="voice_message_delete">تجاهل هذا التسجيل</string>
+  <string name="voice_message_send">إرسال رسالة صوتية</string>
+  <string name="voice_message_play">تشغيل الرسالة الصوتية</string>
   <string name="assistant_detail_basic_desc">ضبط الاسم والصورة الرمزية والنموذج والمعلمات</string>
   <string name="assistant_detail_extensions_desc">إدارة الرسائل السريعة وحقن المطالبات وكتب المعرفة والمهارات</string>
   <string name="assistant_detail_local_tools_desc">تمكين الأدوات المحلية مثل محرك JavaScript</string>

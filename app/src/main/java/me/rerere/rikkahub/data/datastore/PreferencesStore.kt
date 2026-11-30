@@ -149,15 +149,6 @@ class SettingsStore internal constructor(
         // 媒体生成
         val MEDIA_GENERATION_PROVIDERS = stringPreferencesKey("media_generation_providers")
 
-        // TTS
-        val TTS_PROVIDERS = stringPreferencesKey("tts_providers")
-        val SELECTED_TTS_PROVIDER = stringPreferencesKey("selected_tts_provider")
-        val DEFAULT_TTS_PLAYBACK_SPEED = floatPreferencesKey("default_tts_playback_speed")
-
-        // ASR
-        val ASR_PROVIDERS = stringPreferencesKey("asr_providers")
-        val SELECTED_ASR_PROVIDER = stringPreferencesKey("selected_asr_provider")
-
         // Web Server
         val WEB_SERVER_ENABLED = booleanPreferencesKey("web_server_enabled")
         val WEB_SERVER_PORT = intPreferencesKey("web_server_port")

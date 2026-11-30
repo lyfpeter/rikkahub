@@ -70,10 +70,11 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageAnnotation
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.ui.VoiceMessageMetadata
 import me.rerere.ai.ui.isEmptyUIMessage
+import me.rerere.ai.ui.metadataAs
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.File02
-import me.rerere.hugeicons.stroke.MusicNote03
 import me.rerere.hugeicons.stroke.Video01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
@@ -91,6 +92,7 @@ import me.rerere.rikkahub.ui.components.ui.FaviconRow
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.modifier.shimmer
 import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.context.LocalVoicePlayback
 import me.rerere.rikkahub.ui.context.LocalWorkspaceId
 import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
@@ -451,9 +453,30 @@ private fun MessagePartsBlock(
                     }
 
                     is UIMessagePart.Audio -> {
-                        ChatMessageMediaTile(
-                            icon = HugeIcons.MusicNote03,
-                            onClick = { context.openLocalFile(part.url) },
+                        // 本地录制的语音消息：波形 + 时长，点一下用本地文件回放（不上云）
+                        val voiceMeta = part.metadataAs<VoiceMessageMetadata>()
+                        val playback = LocalVoicePlayback.current
+                        val isActive = playback != null && playback.activeUrl == part.url
+                        val progress = if (isActive && playback != null) {
+                            val total = playback.durationMs.takeIf { it > 0 }
+                                ?: voiceMeta?.durationMs?.takeIf { it > 0 }
+                                ?: 0L
+                            if (total > 0) (playback.positionMs.toFloat() / total).coerceIn(0f, 1f) else 0f
+                        } else 0f
+                        ChatMessageVoiceBubble(
+                            url = part.url,
+                            durationMs = voiceMeta?.durationMs ?: 0L,
+                            amplitudes = voiceMeta?.amplitudes.orEmpty(),
+                            isActive = isActive,
+                            isPlaying = isActive && playback?.isPlaying == true,
+                            progress = progress,
+                            onClick = {
+                                if (playback != null) {
+                                    playback.toggle(part.url, voiceMeta?.durationMs ?: 0L)
+                                } else {
+                                    context.openLocalFile(part.url)
+                                }
+                            },
                         )
                     }
 

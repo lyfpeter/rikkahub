@@ -13,9 +13,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import me.rerere.common.http.SseEvent
 import me.rerere.common.http.sseFlow
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -25,10 +27,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.Buffer
 import okio.BufferedSource
+import java.io.File
 import java.io.IOException
 
 @Serializable
@@ -263,6 +267,83 @@ class LyfclawChatService(
                 throw Exception("List runtimes failed: ${resp.code} $body")
             }
             json.decodeFromString(LyfclawRuntimesResponse.serializer(), body).runtimes
+        }
+    }
+
+    /**
+     * 上传音频文件到 bot 工作区（`POST /api/tenant/chat/direct/upload`，裸 body）。
+     *
+     * 返回后端落盘后的**绝对路径**——STT（`voice_stt`）要的正是这个路径（后端在工作区里
+     * 读文件转写），不是客户端本地路径。沿用 `_chat_upload_impl` 的裸 body 契约
+     * （`UploadFile` 需 `python-multipart`，离线部署不便，故后端用裸 body）。
+     *
+     * @return 后端返回的 `path` 字段（工作区内绝对路径）。
+     */
+    suspend fun uploadAudio(
+        botLabel: String,
+        file: File,
+        filename: String = file.name,
+    ): String = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
+        val encodedName = java.net.URLEncoder.encode(filename, "UTF-8")
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/chat/direct/upload?bot_label=$encodedBot&filename=$encodedName")
+            .post(file.asRequestBody("audio/wav".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw Exception("Upload audio failed: ${resp.code} $body")
+            }
+            json.parseToJsonElement(body).jsonObject["path"]
+                ?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+                ?: throw Exception("Upload audio returned no path: $body")
+        }
+    }
+
+    /**
+     * 后端语音识别（`POST /api/tenant/voice/stt`）：把工作区内的音频路径交给后端转写。
+     *
+     * **客户端不做任何转写**——识别在服务端完成，只回文本。
+     *
+     * @return 转写文本；无语音 / 失败时为空串。
+     */
+    suspend fun transcribe(
+        filePath: String,
+        language: String? = null,
+    ): String = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val payload = buildJsonObject {
+            put("file_path", filePath)
+            if (!language.isNullOrBlank()) put("language", language)
+        }.toString()
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/voice/stt")
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw Exception("STT failed: ${resp.code} $body")
+            }
+            val obj = json.parseToJsonElement(body).jsonObject
+            if (obj["success"]?.jsonPrimitive?.contentOrNull == "false") {
+                throw Exception(obj["error"]?.jsonPrimitive?.contentOrNull ?: "Speech recognition failed")
+            }
+            obj["transcript"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
         }
     }
 

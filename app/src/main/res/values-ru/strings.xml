@@ -10,6 +10,14 @@
   <string name="app_name">lyfclaw</string>
   <string name="asr_button_content_description">Распознавание речи</string>
   <string name="asr_button_stop">Стоп</string>
+  <string name="voice_message_tap_to_record">Нажмите, чтобы записать голосовое сообщение</string>
+  <string name="voice_message_listening">Слушаю…</string>
+  <string name="voice_message_transcribing">Распознавание…</string>
+  <string name="voice_message_empty">Речь не распознана</string>
+  <string name="voice_message_stop">Остановить запись</string>
+  <string name="voice_message_delete">Отменить запись</string>
+  <string name="voice_message_send">Отправить голосовое сообщение</string>
+  <string name="voice_message_play">Воспроизвести голосовое сообщение</string>
   <string name="assistant_detail_basic_desc">Настройте имя, аватар, модель и параметры</string>
   <string name="assistant_detail_extensions_desc">Управление внедрениями подсказок, лорбуками и навыками</string>
   <string name="assistant_detail_local_tools_desc">Включите локальные инструменты, например движок JavaScript</string>

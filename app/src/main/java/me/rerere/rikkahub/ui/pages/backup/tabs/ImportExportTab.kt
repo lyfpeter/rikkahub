@@ -138,23 +138,7 @@ fun ImportExportTab(
                             }
                         }
 
-                        "cherry" -> {
-                            // Cherry Studio导入：处理zip文件
-                            val tempFile =
-                                File(context.cacheDir, "temp_cherry_${System.currentTimeMillis()}.zip")
-
-                            context.contentResolver.openInputStream(sourceUri)?.use { inputStream ->
-                                FileOutputStream(tempFile).use { outputStream ->
-                                    inputStream.copyTo(outputStream)
-                                }
-                            }
-
-                            // 从Cherry Studio备份恢复
-                            vm.restoreFromCherryStudio(tempFile)
-
-                            // 清理临时文件
-                            tempFile.delete()
-                        }
+                        // Cherry Studio 导入的只有本地 Provider 清单，瘦客户端已不再持有本地模型配置，入口已移除
                     }
 
                     toaster.show(
@@ -251,20 +235,6 @@ fun ImportExportTab(
                 supportingContent = { Text(stringResource(R.string.backup_page_import_chatbox_desc)) },
                 leadingContent = {
                     BackupActionIcon(HugeIcons.FileImport, loading = isRestoring && importType == "chatbox")
-                },
-            )
-
-            item(
-                onClick = if (!isRestoring) {
-                    {
-                        importType = "cherry"
-                        openDocumentLauncher.launch(arrayOf("application/zip"))
-                    }
-                } else null,
-                headlineContent = { Text(stringResource(R.string.backup_page_import_from_cherry_studio)) },
-                supportingContent = { Text(stringResource(R.string.backup_page_import_cherry_studio_desc)) },
-                leadingContent = {
-                    BackupActionIcon(HugeIcons.FileImport, loading = isRestoring && importType == "cherry")
                 },
             )
         }

@@ -257,8 +257,7 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
 
-    // pebble (template engine)
-    implementation(libs.pebble)
+    // pebble 模板引擎随本地模型请求栈一并移除（原先用于组装消息模板）
 
     // java-diff-utils (unified diff)
     implementation(libs.diffutils)
@@ -323,7 +322,6 @@ dependencies {
     // modules
     implementation(project(":ai"))
     implementation(project(":document"))
-    implementation(project(":speech"))
     implementation(project(":common"))
     implementation(project(":material3"))
     implementation(project(":ui"))

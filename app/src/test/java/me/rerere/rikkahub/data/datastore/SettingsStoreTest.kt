@@ -177,7 +177,8 @@ class SettingsStoreTest {
         }
 
         val settings = store.settingsFlow.value
-        assertEquals(DEFAULT_PROVIDERS.map { it.id }, settings.providers.map { it.id })
+        // 瘦客户端不再内置提供商清单，providers 原样保留（这里显式清空后仍是空）
+        assertEquals(emptyList<Uuid>(), settings.providers.map { it.id })
         assertEquals(emptyList<Uuid>(), settings.favoriteModels)
     }
 

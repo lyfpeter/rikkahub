@@ -1,34 +1,19 @@
 package me.rerere.rikkahub.di
 
 import android.content.Context
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.http.HttpHeaders
-import io.pebbletemplates.pebble.PebbleEngine
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import me.rerere.ai.provider.AccountCredentialProvider
-import me.rerere.ai.provider.ProviderManager
 import me.rerere.common.http.AcceptLanguageBuilder
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.BuildConfig
-import me.rerere.rikkahub.data.ai.AIRequestInterceptor
-import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
-import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
-import me.rerere.rikkahub.data.ai.MemoryConsolidator
-import me.rerere.rikkahub.data.ai.RequestLoggingInterceptor
-import me.rerere.rikkahub.data.ai.UsageRecorder
-import me.rerere.rikkahub.data.ai.transformers.AssistantTemplateLoader
-import me.rerere.rikkahub.data.ai.transformers.TemplateTransformer
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.db.AppDatabase
 import me.rerere.rikkahub.data.db.AppDatabaseFactory
 import me.rerere.rikkahub.data.db.fts.MessageFtsManager
 import me.rerere.rikkahub.data.remote.AuthInterceptor
 import me.rerere.rikkahub.data.remote.LyfclawAuthClient
-import me.rerere.rikkahub.data.remote.ModelsDevUpdater
 import me.rerere.rikkahub.data.remote.RemoteFileStore
 import me.rerere.rikkahub.data.remote.RikkaHubAPI
 import me.rerere.rikkahub.data.remote.SettingsProxyAuthenticator
@@ -40,14 +25,12 @@ import me.rerere.rikkahub.data.sync.S3Sync
 import me.rerere.rikkahub.data.sync.webdav.WebDavSync
 import me.rerere.rikkahub.service.LyfclawCapabilitiesClient
 import me.rerere.rikkahub.service.LyfclawChatService
-import me.rerere.rikkahub.service.memoryDreamKeepAlive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import org.koin.dsl.module
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -62,35 +45,11 @@ val dataSourceModule = module {
     }
 
     single {
-        AssistantTemplateLoader(settingsStore = get())
-    }
-
-    single {
-        val engine = PebbleEngine.Builder()
-            .loader(get<AssistantTemplateLoader>())
-            .defaultLocale(Locale.getDefault())
-            .autoEscaping(false)
-            .build()
-        // 消息模板按助手 ID 缓存，内容取自设置，设置变了就让已编译的模板失效
-        val settingsStore = get<SettingsStore>()
-        get<AppScope>().launch {
-            settingsStore.settingsFlow.collect { engine.templateCache.invalidateAll() }
-        }
-        engine
-    }
-
-    single { TemplateTransformer(engine = get(), settingsStore = get()) }
-
-    single {
         get<AppDatabase>().conversationDao()
     }
 
     single {
         get<AppDatabase>().memoryDao()
-    }
-
-    single {
-        get<AppDatabase>().memoryConsolidationDao()
     }
 
     single {
@@ -114,35 +73,7 @@ val dataSourceModule = module {
     }
 
     single {
-        UsageRecorder(dao = get(), scope = get<AppScope>())
-    }
-
-    single {
         MessageFtsManager(get())
-    }
-
-    single {
-        MemoryConsolidator(
-            providerManager = get(),
-            usageRecorder = get(),
-            memoryRepository = get(),
-            conversationRepo = get(),
-            consolidationDao = get(),
-            settingsStore = get(),
-        )
-    }
-
-    single {
-        MemoryConsolidationScheduler(
-            scope = get<AppScope>(),
-            worker = get<MemoryConsolidator>(),
-            keepAlive = memoryDreamKeepAlive(get<Context>()),
-            isAppVisible = { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
-        )
-    }
-
-    single {
-        ConversationMetaGenerator(context = get(), providerManager = get(), usageRecorder = get())
     }
 
     single<OkHttpClient> {
@@ -210,8 +141,6 @@ val dataSourceModule = module {
                 }
             }
             .addInterceptor(get<AuthInterceptor>())
-            .addNetworkInterceptor(RequestLoggingInterceptor())
-            .addInterceptor(AIRequestInterceptor())
             .addInterceptor(HttpLoggingInterceptor().apply {
                 redactHeader("Proxy-Authorization")
                 level = HttpLoggingInterceptor.Level.HEADERS
@@ -222,21 +151,6 @@ val dataSourceModule = module {
 
     single {
         SponsorAPI.create(get())
-    }
-
-    single {
-        ModelsDevUpdater(context = get(), client = get())
-    }
-
-    // 账号类提供商（ChatGPT / Grok）的凭据来自设置里已存的 token；登录/刷新流程已随 oauth 模块移除
-    single<AccountCredentialProvider> {
-        AccountCredentialProvider { setting, _ ->
-            setting.credential ?: throw IllegalStateException("账号未登录：${setting.name}")
-        }
-    }
-
-    single {
-        ProviderManager(client = get(), context = get(), accountCredentials = get())
     }
 
     single { BackupManager(context = get(), database = get(), settingsStore = get(), json = get()) }

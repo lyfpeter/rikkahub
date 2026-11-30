@@ -12,6 +12,14 @@
   <string name="app_name">lyfclaw</string>
   <string name="asr_button_content_description">Speech Recognition</string>
   <string name="asr_button_stop">Stop</string>
+  <string name="voice_message_tap_to_record">Tap to record a voice message</string>
+  <string name="voice_message_listening">Listening…</string>
+  <string name="voice_message_transcribing">Transcribing…</string>
+  <string name="voice_message_empty">No speech detected</string>
+  <string name="voice_message_stop">Stop recording</string>
+  <string name="voice_message_delete">Discard recording</string>
+  <string name="voice_message_send">Send voice message</string>
+  <string name="voice_message_play">Play voice message</string>
   <string name="assistant_detail_basic_desc">Configure name, avatar, model, and parameters</string>
   <string name="assistant_detail_extensions_desc">Manage quick messages, prompt injections, lorebooks and skills</string>
   <string name="assistant_detail_local_tools_desc">Enable local tools like JavaScript engine</string>
