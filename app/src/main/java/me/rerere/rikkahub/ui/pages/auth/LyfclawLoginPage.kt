@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
@@ -26,30 +27,54 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.rikkahub.data.datastore.DEFAULT_LYFCLAW_BASE_URL
 import me.rerere.rikkahub.data.datastore.LOCAL_LYFCLAW_BASE_URL
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.remote.LyfclawAuthClient
 import me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl
+import me.rerere.rikkahub.service.LyfclawChatService
+import me.rerere.rikkahub.ui.hooks.readBooleanPreference
+import me.rerere.rikkahub.ui.hooks.readStringPreference
+import me.rerere.rikkahub.ui.hooks.writeBooleanPreference
+import me.rerere.rikkahub.ui.hooks.writeStringPreference
+import me.rerere.rikkahub.utils.SecretCipher
 import org.koin.compose.koinInject
+
+internal const val PREF_REMEMBER_PASSWORD = "lyfclaw_remember_password"
+internal const val PREF_PASSWORD_CIPHER = "lyfclaw_login_password"
 
 @Composable
 fun LyfclawLoginPage(
-    onLoginSuccess: () -> Unit,
+    onLoginSuccess: (botLabel: String?) -> Unit,
     onNavigateToRegister: () -> Unit,
     onNavigateToForgotPassword: () -> Unit,
 ) {
     val authClient: LyfclawAuthClient = koinInject()
+    val chatService: LyfclawChatService = koinInject()
     val settingsStore: SettingsStore = koinInject()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var baseUrl by remember { mutableStateOf(settingsStore.settingsFlow.value.lyfclawBaseUrl) }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf(settingsStore.settingsFlow.value.lyfclawUsername) }
+    var password by remember {
+        mutableStateOf(
+            if (context.readBooleanPreference(PREF_REMEMBER_PASSWORD, true)) {
+                context.readStringPreference(PREF_PASSWORD_CIPHER)
+                    ?.let { runCatching { SecretCipher.decrypt(it) }.getOrNull() }
+                    .orEmpty()
+            } else ""
+        )
+    }
+    var rememberPassword by remember {
+        mutableStateOf(context.readBooleanPreference(PREF_REMEMBER_PASSWORD, true))
+    }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -108,6 +133,18 @@ fun LyfclawLoginPage(
             )
             Spacer(Modifier.height(8.dp))
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = rememberPassword,
+                    onCheckedChange = { rememberPassword = it },
+                )
+                Text("记住用户名和密码")
+            }
+            Spacer(Modifier.height(4.dp))
+
             error?.let {
                 Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
                 Spacer(Modifier.height(8.dp))
@@ -130,7 +167,25 @@ fun LyfclawLoginPage(
                                     lyfclawBotLabel = "",
                                 )
                             }
-                            onLoginSuccess()
+                            context.writeBooleanPreference(PREF_REMEMBER_PASSWORD, rememberPassword)
+                            if (rememberPassword) {
+                                runCatching {
+                                    context.writeStringPreference(
+                                        PREF_PASSWORD_CIPHER,
+                                        SecretCipher.encrypt(password),
+                                    )
+                                }
+                            } else {
+                                context.writeStringPreference(PREF_PASSWORD_CIPHER, null)
+                            }
+                            // 登录后直接进该账号第一个 bot 的固定会话窗口；取不到 bot 才回助手页。
+                            val botLabel = withTimeoutOrNull(5_000) {
+                                runCatching { chatService.fetchBots().firstOrNull()?.label }.getOrNull()
+                            }
+                            if (!botLabel.isNullOrBlank()) {
+                                settingsStore.update { it.copy(lyfclawBotLabel = botLabel) }
+                            }
+                            onLoginSuccess(botLabel)
                         } catch (e: Exception) {
                             error = e.message ?: "登录失败"
                         } finally {

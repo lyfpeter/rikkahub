@@ -142,7 +142,9 @@ interface ConversationDAO {
     suspend fun countAll(): Int
 
     /** config 列中包含 lyfclawSessionId（即曾通过 lyfclaw 发过消息）的会话 id + config 列表。 */
-    @Query("SELECT id, config FROM conversationentity WHERE config LIKE '%lyfclawSessionId%' AND config LIKE '%bot:%' ORDER BY update_at DESC")
+    @Query(
+        "SELECT id, config FROM conversationentity WHERE config LIKE '%lyfclawSessionId%' AND config LIKE '%bot:%' ORDER BY update_at DESC"
+    )
     suspend fun getConversationsWithLyfclawSession(): List<ConversationConfigRow>
 
     @Query("SELECT assistant_id AS assistantId, COUNT(*) AS count FROM conversationentity GROUP BY assistant_id")

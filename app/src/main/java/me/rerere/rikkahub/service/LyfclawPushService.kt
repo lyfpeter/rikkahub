@@ -116,7 +116,9 @@ class LyfclawPushService : Service() {
         val alarmManager = getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(this, LyfclawPushService::class.java).setAction(ACTION_START)
         val pendingIntent = PendingIntent.getService(
-            this, 0, intent,
+            this,
+            0,
+            intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE,
         )
         if (pendingIntent != null) {
@@ -129,7 +131,9 @@ class LyfclawPushService : Service() {
         val alarmManager = getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(this, LyfclawPushService::class.java).setAction(ACTION_START)
         val pendingIntent = PendingIntent.getService(
-            this, 0, intent,
+            this,
+            0,
+            intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         alarmManager.setExactAndAllowWhileIdle(

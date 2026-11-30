@@ -28,6 +28,7 @@ class FcmTokenManager(
 ) {
     /** 上次处理时的登录状态，用于检测登出和登录。 */
     private var wasLoggedIn = false
+
     /** 上缓存的 FCM token，登出时用它调 unregister。 */
     private var cachedFcmToken: String? = null
 

@@ -332,7 +332,17 @@ class RouteActivity : ComponentActivity() {
                                 AssistantPage(
                                     showBack = backStack.size > 1,
                                     onBotSelected = {
-                                        backStack.add(Screen.Chat(Uuid.random().toString()))
+                                        // lyfclaw 模式：助手页选中的 bot 也回到它固定的会话窗口，
+                                        // 不能再随机新建（那会又出现一个空的「新聊天」）。
+                                        val latest = settingsStore.settingsFlow.value
+                                        val label = latest.lyfclawBotLabel
+                                        if (latest.isLyfclawEnabled && label.isNotBlank()) {
+                                            backStack.add(
+                                                Screen.Chat(getOrCreateLyfclawBotConversationId(label))
+                                            )
+                                        } else {
+                                            backStack.add(Screen.Chat(Uuid.random().toString()))
+                                        }
                                     },
                                     onGroupCreated = { id ->
                                         backStack.add(Screen.Chat(id.toString()))
@@ -441,10 +451,17 @@ class RouteActivity : ComponentActivity() {
                             // T6: lyfclaw 认证页面
                             entry<Screen.LyfclawLogin> {
                                 LyfclawLoginPage(
-                                    onLoginSuccess = {
-                                        // 登录成功后回到聊天页
+                                    onLoginSuccess = { botLabel ->
+                                        // 回到该 bot 的固定会话窗口；没有可用 bot 才回助手页。
+                                        // 绝不用随机 UUID 新建会话（会凭空多出一个「新聊天」）。
                                         backStack.clear()
-                                        backStack.add(Screen.Chat(Uuid.random().toString()))
+                                        if (!botLabel.isNullOrBlank()) {
+                                            backStack.add(
+                                                Screen.Chat(getOrCreateLyfclawBotConversationId(botLabel))
+                                            )
+                                        } else {
+                                            backStack.add(Screen.Assistant)
+                                        }
                                     },
                                     onNavigateToRegister = {
                                         backStack.add(Screen.LyfclawRegister)
@@ -457,9 +474,15 @@ class RouteActivity : ComponentActivity() {
 
                             entry<Screen.LyfclawRegister> {
                                 LyfclawRegisterPage(
-                                    onRegisterSuccess = {
+                                    onRegisterSuccess = { botLabel ->
                                         backStack.clear()
-                                        backStack.add(Screen.Chat(Uuid.random().toString()))
+                                        if (!botLabel.isNullOrBlank()) {
+                                            backStack.add(
+                                                Screen.Chat(getOrCreateLyfclawBotConversationId(botLabel))
+                                            )
+                                        } else {
+                                            backStack.add(Screen.Assistant)
+                                        }
                                     },
                                     onNavigateToLogin = {
                                         backStack.removeLastOrNull()

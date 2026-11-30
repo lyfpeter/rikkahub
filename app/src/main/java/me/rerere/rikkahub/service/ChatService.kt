@@ -11,6 +11,11 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.completeWith
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -1049,15 +1054,15 @@ class ChatService(
      * 把该 bot 在后端的**所有直聊会话历史**合并进当前对话——每个 bot 只有一个对话窗口。
      *
      * 后端同一 bot 可能残留多条会话（历史遗留的每次新建、定时任务会话等），这里把它们按
-     * `createdAt` 排序整段重建本对话的 `messageNodes`，用户在这个唯一对话里就能看到全部历史。
-     * 服务端是该 lyfclaw 会话的唯一权威 ⇒ 整段替换（同时保证不重复、不丢失）；有在途生成时
-     * 本轮跳过。只在打开对话时调用一次，之后新消息仍走原水位增量路径。
+     * `createdAt` 排序合并进这一个对话窗口。服务端的历史是权威，但快照可能滞后于刚在本机产生的
+     * 回复，因此**保留服务端没有的本地消息**（按 role + 文本签名去重），避免把最新回复冲掉。
+     * 首次登录进入的固定窗口还没落库也能导入（不依赖数据库行）；有在途生成时本轮跳过。
      */
     suspend fun syncLyfclawBotHistory(conversationId: Uuid, botLabel: String) {
         val svc = lyfclawChatService ?: return
-        val settings = settingsStore.settingsFlow.value
+        val settings = settingsStore.awaitLoaded()
         if (!settings.isLyfclawEnabled || botLabel.isBlank()) return
-        val botId = resolveLyfclawBotId(botLabel) ?: run {
+        val botId = resolveLyfclawBotId(conversationId, botLabel) ?: run {
             Log.w(TAG, "syncLyfclawBotHistory: 解析不到 bot_id（bot_label=$botLabel），跳过")
             return
         }
@@ -1067,64 +1072,131 @@ class ChatService(
         }
         if (summaries.isEmpty()) return
 
-        // 群会话不合并 1:1 历史（群用独立的 grp 键，transcript 不同）
-        val existing = withContext(Dispatchers.IO) { conversationRepo.getConversationById(conversationId) }
-            ?: return
-        if (!existing.config?.groupMemberBotLabels.isNullOrEmpty()) return
+        // 群会话不合并 1:1 历史（群用独立的 grp 键，transcript 不同）。
+        // 首次登录进入的固定窗口还没落库，所以优先读内存会话、取不到再看数据库。
+        val groupConfig = runCatching {
+            withLoadedSession(conversationId, createIfMissing = false) { it.state.value.config }
+        }.getOrNull()
+            ?: withContext(Dispatchers.IO) { conversationRepo.getConversationById(conversationId)?.config }
+        if (!groupConfig?.groupMemberBotLabels.isNullOrEmpty()) return
 
-        val merged = mutableListOf<Pair<Double, UIMessage>>()
-        for (s in summaries) {
-            if (!isImportableLyfclawConversation(s.id, botId)) continue
-            val payload = loadLyfclawSnapshot(s.id) ?: continue
-            merged += collectSnapshotMessages(payload)
+        // 每个 bot 的会话数可能不少，逐个串行拉快照会让首屏等太久：限并发拉取。
+        val merged = coroutineScope {
+            val gate = Semaphore(8)
+            summaries.map { s ->
+                async(Dispatchers.IO) {
+                    if (!isImportableLyfclawConversation(s.id, botId)) return@async emptyList()
+                    gate.withPermit {
+                        val payload = loadLyfclawSnapshot(s.id) ?: return@withPermit emptyList()
+                        collectSnapshotMessages(payload)
+                    }
+                }
+            }.awaitAll().flatten().sortedBy { it.first }
         }
         if (merged.isEmpty()) return
-        merged.sortBy { it.first }
-        val nodes = merged.map { it.second.toMessageNode() }
+        val serverNodes = merged.map { it.second.toMessageNode() }
         val watermark = epochStr(merged.maxOf { it.first })
 
         withLoadedSession<Unit>(conversationId, createIfMissing = false) { session ->
             if (session.getJob()?.isActive == true) return@withLoadedSession
-            session.updateMetadata(
+            val changed = session.updateMetadata(
                 transform = { conv ->
-                    val cfg = conv.config ?: return@updateMetadata conv
-                    conv.copy(
-                        messageNodes = nodes,
+                    // 新会话（首次登录直接进来）还没 bindConfig，config 为空也要能导入历史
+                    val bound = if (conv.config == null) conv.bindConfig(settings) else conv
+                    val cfg = bound.config ?: return@updateMetadata conv
+                    // 服务端快照可能滞后于刚在本机产生的回复：服务端里没有本地最后一条
+                    // assistant 回复时，把本地尾段（最后一条用户消息起）补回去，其余以服务端为准。
+                    val serverMessages = merged.map { it.second }
+                    val nodesToApply = if (lyfclawNeedsLocalTail(bound, serverMessages)) {
+                        serverNodes + lyfclawLocalTailNodes(bound, serverMessages)
+                    } else {
+                        serverNodes
+                    }
+                    bound.copy(
+                        messageNodes = nodesToApply,
                         config = cfg.copy(
                             lyfclawHistoryImported = true,
                             lyfclawSyncedAt = maxEpoch(cfg.lyfclawSyncedAt, watermark),
                         ),
                     )
                 },
-                persist = conversationRepo::updateConversation,
+                persist = { conv ->
+                    // 还没落库的新会话保持「首次发送才 insert」的语义：历史已在内存里，
+                    // flush 时会随会话一起写入，这里对不存在的行不做 UPDATE。
+                    if (session.existsInDatabase) conversationRepo.updateConversation(conv)
+                },
                 expectedIncarnation = session.incarnation,
             )
+            // 首次登录进入的固定窗口还没落库：导入的历史要立刻落库，
+            // 否则用户没发消息就退出 App，下次进来历史又空了。
+            if (changed && !session.existsInDatabase && session.state.value.messageNodes.isNotEmpty()) {
+                session.flush()
+            }
         }
     }
 
-    /** 解析当前配置 bot 的运行时 bot_id：先扫本地已存 scoped 会话键，再退到后端 `fetchBots`。 */
-    private suspend fun resolveLyfclawBotId(botLabel: String): String? {
-        val fromStored = withContext(Dispatchers.IO) {
-            conversationRepo.getConversationsWithLyfclawSession().asSequence()
-                .mapNotNull { row ->
-                    runCatching {
-                        me.rerere.rikkahub.utils.JsonInstant.decodeFromString<
-                            me.rerere.rikkahub.data.model.ConversationConfig
-                        >(row.config)
-                    }.getOrNull()?.lyfclawSessionId
-                }
-                .mapNotNull { sid ->
-                    // sid = bot:<botId>:conv:<cid>（换台后可能是 bot:<botId>:conv:<cid>#<token>）
-                    if (sid.startsWith("bot:")) {
-                        sid.substringAfter("bot:").substringBefore(":").takeIf { it.isNotBlank() }
-                    } else null
-                }
-                .firstOrNull()
-        }
-        if (fromStored != null) return fromStored
-        return runCatching {
+    /**
+     * 解析当前配置 bot 的运行时 bot_id：先按 label 向后端要（label→id 的唯一可信映射，
+     * 避免多 bot 时从别处会话里猜到错误 id），后端不可达 / 没给 bot_id 时再退回本对话已存的
+     * scoped 会话键（`bot:<botId>:conv:<cid>`）。
+     */
+    private suspend fun resolveLyfclawBotId(conversationId: Uuid, botLabel: String): String? {
+        val fromServer = runCatching {
             lyfclawChatService?.fetchBots()?.firstOrNull { it.label == botLabel }?.botId
         }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (fromServer != null) return fromServer
+        val stored = withContext(Dispatchers.IO) {
+            conversationRepo.getConversationById(conversationId)?.config?.lyfclawSessionId
+        } ?: return null
+        if (!stored.startsWith("bot:")) return null
+        return stored.substringAfter("bot:").substringBefore(":").takeIf { it.isNotBlank() }
+    }
+
+    private fun lyfclawMessageText(msg: UIMessage): String =
+        msg.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
+
+    /**
+     * 服务端快照里是否已经包含本地最后一条 assistant 回复。
+     * 没有包含 = 快照滞后（刚在本机产生的回复还没落服务端），此时不能整段替换。
+     */
+    private fun lyfclawNeedsLocalTail(conv: Conversation, serverMessages: List<UIMessage>): Boolean {
+        val serverAssistantTexts = serverMessages
+            .filter { it.role == MessageRole.ASSISTANT }
+            .map(::lyfclawMessageText)
+            .filter { it.isNotEmpty() }
+            .toHashSet()
+        val localLastAssistantText = conv.messageNodes
+            .flatMap { it.messages }
+            .filter { it.role == MessageRole.ASSISTANT }
+            .map(::lyfclawMessageText)
+            .lastOrNull { it.isNotEmpty() }
+            ?: return false
+        return localLastAssistantText !in serverAssistantTexts
+    }
+
+    /** 本地尾段（最后一条用户消息起）补回服务端历史；服务端已有的同文本消息不重复追加。 */
+    private fun lyfclawLocalTailNodes(
+        conv: Conversation,
+        serverMessages: List<UIMessage>,
+    ): List<MessageNode> {
+        val nodes = conv.messageNodes
+        val lastUserIdx = nodes.indexOfLast { node -> node.messages.any { it.role == MessageRole.USER } }
+        if (lastUserIdx < 0) return emptyList()
+        val seen = serverMessages.map(::lyfclawMessageText).filter { it.isNotEmpty() }.toMutableList()
+        return nodes.drop(lastUserIdx).mapNotNull { node ->
+            val kept = node.messages.filter { msg ->
+                val text = lyfclawMessageText(msg)
+                if (text.isEmpty()) return@filter true
+                val idx = seen.indexOf(text)
+                if (idx >= 0) {
+                    seen.removeAt(idx)
+                    false
+                } else {
+                    true
+                }
+            }
+            if (kept.isEmpty()) null else node.copy(messages = kept)
+        }
     }
 
     /** 一次性拉取某会话的全量快照（SSE 首帧），拉不到 → null。 */

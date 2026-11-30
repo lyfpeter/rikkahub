@@ -23,23 +23,31 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.remote.LyfclawAuthClient
 import me.rerere.rikkahub.data.remote.LyfclawRegisterRequest
 import me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl
+import me.rerere.rikkahub.service.LyfclawChatService
+import me.rerere.rikkahub.ui.hooks.writeBooleanPreference
+import me.rerere.rikkahub.ui.hooks.writeStringPreference
+import me.rerere.rikkahub.utils.SecretCipher
 import org.koin.compose.koinInject
 
 @Composable
 fun LyfclawRegisterPage(
-    onRegisterSuccess: () -> Unit,
+    onRegisterSuccess: (botLabel: String?) -> Unit,
     onNavigateToLogin: () -> Unit,
 ) {
     val authClient: LyfclawAuthClient = koinInject()
+    val chatService: LyfclawChatService = koinInject()
     val settingsStore: SettingsStore = koinInject()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var baseUrl by remember { mutableStateOf(settingsStore.settingsFlow.value.lyfclawBaseUrl) }
     var inviteCode by remember { mutableStateOf("") }
@@ -135,7 +143,21 @@ fun LyfclawRegisterPage(
                                     lyfclawBotLabel = resp.bot_label ?: "",
                                 )
                             }
-                            onRegisterSuccess()
+                            runCatching {
+                                context.writeBooleanPreference(PREF_REMEMBER_PASSWORD, true)
+                                context.writeStringPreference(
+                                    PREF_PASSWORD_CIPHER,
+                                    SecretCipher.encrypt(password),
+                                )
+                            }
+                            val botLabel = resp.bot_label?.takeIf { it.isNotBlank() }
+                                ?: withTimeoutOrNull(5_000) {
+                                    runCatching { chatService.fetchBots().firstOrNull()?.label }.getOrNull()
+                                }
+                            if (!botLabel.isNullOrBlank()) {
+                                settingsStore.update { it.copy(lyfclawBotLabel = botLabel) }
+                            }
+                            onRegisterSuccess(botLabel)
                         } catch (e: Exception) {
                             error = e.message ?: "注册失败"
                         } finally {
