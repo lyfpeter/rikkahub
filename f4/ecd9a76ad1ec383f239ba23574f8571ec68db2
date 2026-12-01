@@ -1,0 +1,24 @@
+app/src/test/java/me/rerere/rikkahub/data/datastore/SettingsStoreTest.kt
+  s_dc28bec49fc5e1::t_0116e29dea48af 61,66,68,73-74,118,120,122,125-126,134,143,154,157,184,189
+app/src/main/java/me/rerere/rikkahub/data/datastore/Settings.kt
+  s_dc28bec49fc5e1::t_2cac98cf60079f 55
+app/src/test/java/me/rerere/rikkahub/data/datastore/SettingsFieldsTest.kt
+  s_dc28bec49fc5e1::t_0ef094fbee1d5d 121,159
+  s_dc28bec49fc5e1::t_2bc40d96a894ba 61,78,83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "f4ecd9a76ad1ec383f239ba23574f8571ec68db2",
+  "prompts": {},
+  "sessions": {
+    "s_dc28bec49fc5e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224f4-327c-7d20-8978-1859d7412b3c",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
