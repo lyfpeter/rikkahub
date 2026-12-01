@@ -58,20 +58,20 @@ class SettingsStoreTest {
     fun `typing faster than the disk can write loses no keystroke`() = runBlocking {
         val opened = open()
         val store = opened.store
-        store.update { it.copy(titlePrompt = "") }
+        store.update { it.copy(lyfclawUsername = "") }
         opened.disk.writeDelayMillis = 20
 
         val typing = "hello world".map { char ->
             // 和输入框一样：在当前显示的值后面追加，不等上一次写盘
-            val shown = store.settingsFlow.value.titlePrompt
+            val shown = store.settingsFlow.value.lyfclawUsername
             launch(start = CoroutineStart.UNDISPATCHED) {
-                store.update { it.copy(titlePrompt = shown + char) }
+                store.update { it.copy(lyfclawUsername = shown + char) }
             }.also { delay(5) }
         }
         typing.joinAll()
 
-        assertEquals("hello world", store.settingsFlow.value.titlePrompt)
-        assertEquals("hello world", reopened().titlePrompt)
+        assertEquals("hello world", store.settingsFlow.value.lyfclawUsername)
+        assertEquals("hello world", reopened().lyfclawUsername)
     }
 
     @Test
@@ -115,15 +115,15 @@ class SettingsStoreTest {
     fun `fields that did not change are not rewritten`() = runBlocking {
         val opened = open()
         val store = opened.store
-        store.update { it.copy(titlePrompt = "first") }
+        store.update { it.copy(lyfclawUsername = "first") }
         // 绕过 store 直接改盘上的值：之后的写入如果把没变的字段也重写一遍，它就会被内存里的值盖回去
-        opened.disk.edit { it[SettingsStore.OCR_PROMPT] = "on disk" }
+        opened.disk.edit { it[SettingsStore.THEME_ID] = "on disk" }
 
-        store.update { it.copy(titlePrompt = "second") }
+        store.update { it.copy(lyfclawUsername = "second") }
 
         val stored = opened.disk.data.first()
-        assertEquals("second", stored[SettingsStore.TITLE_PROMPT])
-        assertEquals("on disk", stored[SettingsStore.OCR_PROMPT])
+        assertEquals("second", stored[SettingsStore.LYFCLAW_USERNAME])
+        assertEquals("on disk", stored[SettingsStore.THEME_ID])
     }
 
     @Test
@@ -131,7 +131,7 @@ class SettingsStoreTest {
         val store = open().store
         val before = store.awaitLoaded()
 
-        store.update { it.copy(titlePrompt = "anything") }
+        store.update { it.copy(lyfclawUsername = "anything") }
 
         val after = store.settingsFlow.value
         assertSame(before.providers, after.providers)
@@ -140,7 +140,7 @@ class SettingsStoreTest {
 
     @Test
     fun `update issued before settings are loaded is applied on top of the stored settings`() = runBlocking {
-        open().store.update { it.copy(titlePrompt = "custom") }
+        open().store.update { it.copy(lyfclawUsername = "custom") }
 
         val gate = CompletableDeferred<Unit>()
         val store = open(loadGate = gate).store
@@ -151,21 +151,11 @@ class SettingsStoreTest {
         update.join()
 
         assertFalse(loadedBeforeGate)
-        assertEquals("custom", store.settingsFlow.value.titlePrompt)
+        assertEquals("custom", store.settingsFlow.value.lyfclawUsername)
         assertEquals(assistantId, store.settingsFlow.value.assistantId)
         val stored = reopened()
-        assertEquals("custom", stored.titlePrompt)
+        assertEquals("custom", stored.lyfclawUsername)
         assertEquals(assistantId, stored.assistantId)
-    }
-
-    @Test
-    fun `first launch offers the built-in mode injection until the user removes it`() = runBlocking {
-        val store = open().store
-        assertEquals(DEFAULT_MODE_INJECTIONS, store.awaitLoaded().modeInjections)
-
-        store.update { it.copy(modeInjections = emptyList()) }
-
-        assertEquals(emptyList<Any>(), reopened().modeInjections)
     }
 
     @Test
@@ -191,12 +181,12 @@ class SettingsStoreTest {
         opened.disk.writeGate = gate
 
         // 页面关闭时 viewModelScope 里还没写完的修改
-        val update = launch(start = CoroutineStart.UNDISPATCHED) { store.update { it.copy(titlePrompt = "kept") } }
+        val update = launch(start = CoroutineStart.UNDISPATCHED) { store.update { it.copy(lyfclawUsername = "kept") } }
         update.cancel()
         gate.complete(Unit)
         update.join()
 
-        assertEquals("kept", reopened().titlePrompt)
+        assertEquals("kept", reopened().lyfclawUsername)
     }
 }
 

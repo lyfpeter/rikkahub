@@ -47,7 +47,6 @@ class SettingsFieldsTest {
 
         assertEquals(STORED_KEYS, stored.keys)
         assertEquals(false, stored["dynamic_color"])
-        assertEquals("title", stored["title_prompt"])
         assertEquals("00000000-0000-0000-0000-000000000001", stored["chat_model"])
         assertEquals("LOW", stored["fast_model_reasoning_level"])
         assertEquals("""[{"id":"00000000-0000-0000-0000-000000000007","name":"tag"}]""", stored["assistant_tags"])
@@ -59,7 +58,7 @@ class SettingsFieldsTest {
 
         assertEquals(DEFAULT_AUTO_MODEL_ID, settings.chatModelId)
         assertEquals(DEFAULT_AUTO_MODEL_ID, settings.fastModelId)
-        assertEquals(DEFAULT_MODE_INJECTIONS, settings.modeInjections)
+        assertEquals(emptyList<PromptInjection.ModeInjection>(), settings.modeInjections)
         assertEquals(DEFAULT_ASSISTANT_ID, settings.assistantId)
         assertEquals(null, settings.memoryModelId)
         assertEquals(true, settings.dynamicColor)
@@ -76,12 +75,12 @@ class SettingsFieldsTest {
     fun `only changed fields are written`() {
         val preferences = mutablePreferencesOf().apply { putSettings(SAMPLE) }
         // 盘上的值故意和已落盘的那份不一致：没变的字段如果也被重写，它就会变回去
-        preferences[SettingsStore.TITLE_PROMPT] = "on disk"
+        preferences[SettingsStore.LYFCLAW_BASE_URL] = "on disk"
 
         preferences.putSettings(SAMPLE.copy(themeId = "changed"), persisted = SAMPLE)
 
         assertEquals("changed", preferences[SettingsStore.THEME_ID])
-        assertEquals("on disk", preferences[SettingsStore.TITLE_PROMPT])
+        assertEquals("on disk", preferences[SettingsStore.LYFCLAW_BASE_URL])
     }
 }
 
@@ -103,11 +102,8 @@ private val SAMPLE = Settings(
     memoryModelReasoningLevel = ReasoningLevel.HIGH,
     imageGenerationModelId = id(3),
     enableAutoTitle = false,
-    titlePrompt = "title",
     enableSuggestion = false,
-    suggestionPrompt = "suggestion",
     ocrModelId = id(5),
-    ocrPrompt = "ocr",
     assistantId = id(20),
     providers = listOf(ProviderSetting.OpenAI(id = id(31), name = "Provider")),
     assistants = listOf(Assistant(id = id(20), name = "Assistant")),
@@ -122,6 +118,7 @@ private val SAMPLE = Settings(
     sponsorAlertDismissedAt = 7,
     lyfclawBaseUrl = "https://lyfclaw.example.com",
     lyfclawToken = "token",
+    lyfclawRefreshToken = "refresh",
     lyfclawUsername = "user",
     lyfclawBotLabel = "bot",
     enabledMcpServices = setOf("mcp1"),
@@ -144,10 +141,7 @@ private val STORED_KEYS = setOf(
     "enable_suggestion",
     "enable_auto_title",
     "image_generation_model",
-    "title_prompt",
-    "suggestion_prompt",
     "ocr_model",
-    "ocr_prompt",
     "providers",
     "select_assistant",
     "assistants",
@@ -162,6 +156,7 @@ private val STORED_KEYS = setOf(
     "sponsor_alert_dismissed_at",
     "lyfclaw_base_url",
     "lyfclaw_token",
+    "lyfclaw_refresh_token",
     "lyfclaw_username",
     "lyfclaw_bot_label",
     "enabled_mcp_services",

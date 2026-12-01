@@ -118,10 +118,7 @@ class SettingsStore internal constructor(
         val ENABLE_SUGGESTION = booleanPreferencesKey("enable_suggestion")
         val IMAGE_GENERATION_MODEL = stringPreferencesKey("image_generation_model")
         val ENABLE_AUTO_TITLE = booleanPreferencesKey("enable_auto_title")
-        val TITLE_PROMPT = stringPreferencesKey("title_prompt")
-        val SUGGESTION_PROMPT = stringPreferencesKey("suggestion_prompt")
         val OCR_MODEL = stringPreferencesKey("ocr_model")
-        val OCR_PROMPT = stringPreferencesKey("ocr_prompt")
 
         // 提供商
         val PROVIDERS = stringPreferencesKey("providers")
