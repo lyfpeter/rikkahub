@@ -1,0 +1,62 @@
+app/src/main/java/me/rerere/rikkahub/service/LyfclawChatService.kt
+  s_50b59fda753c62::t_c4a515097590fa 20
+  s_50b59fda753c62::t_c36ac244f14bb6 637-650
+app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_34_35.kt
+  s_50b59fda753c62::t_dfb9053b7bfc8e 1-27
+app/src/main/java/me/rerere/rikkahub/service/OutboxManager.kt
+  s_50b59fda753c62::t_bd00ec4606c527 35,49,59,66,72
+  s_50b59fda753c62::t_64533e1b57c5d2 98
+  s_50b59fda753c62::t_aa8b2cc0c3f167 1-34,36-48,50-58,60-65,67-71,73-94,96-97,99-108
+  s_50b59fda753c62::t_3d1b9a550a5d13 95
+app/src/test/java/me/rerere/rikkahub/service/RevGapDetectionTest.kt
+  s_50b59fda753c62::t_629842fff8d280 1-12,14-18,20-25,29-31,33-35,44-46,52-54,59-62,75-76
+  s_50b59fda753c62::t_ae00d8344e43f4 13,19,26-28,32,36-43,47-51,55-58,63-74
+app/src/main/java/me/rerere/rikkahub/service/MessageQueue.kt
+  s_50b59fda753c62::t_7ed0c48dbf6da6 45-50,57
+app/src/main/java/me/rerere/rikkahub/service/RevGap.kt
+  s_50b59fda753c62::t_5fe6be2648b326 1-20
+app/src/main/java/me/rerere/rikkahub/di/DataSourceModule.kt
+  s_50b59fda753c62::t_b5aac1d1bdb220 81
+  s_50b59fda753c62::t_45546e9ddcd4ec 28
+  s_50b59fda753c62::t_d105d24f430b88 77-80,82
+  s_50b59fda753c62::t_bab710b4abfd56 76
+app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
+  s_50b59fda753c62::t_7ce42c6b61f35f 46,48
+  s_50b59fda753c62::t_90b54a53287b62 94-95
+  s_50b59fda753c62::t_dab800a63386e8 16,26
+app/src/main/java/me/rerere/rikkahub/data/db/dao/OutboxMessageDAO.kt
+  s_50b59fda753c62::t_ca9230cbfbf0f5 1-33
+app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt
+  s_50b59fda753c62::t_5e8d06a07223a0 33
+  s_50b59fda753c62::t_5373b67c00f9c9 15
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_50b59fda753c62::t_e5b4f36e02e238 398-401
+  s_50b59fda753c62::t_c55f72c12c24e4 122-123,125-131
+  s_50b59fda753c62::t_b09b4e962ed1a0 476-483
+  s_50b59fda753c62::t_f20add4f54f06d 1473,1476-1480
+  s_50b59fda753c62::t_742aa40bb1dd77 402
+  s_50b59fda753c62::t_debd501fa609f8 1469-1472,1474-1475,1481-1482,1485-1495,1497
+  s_50b59fda753c62::t_9d6e16eb072b94 397
+  s_50b59fda753c62::t_c2b694f6d4f57b 500-501
+app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
+  s_50b59fda753c62::t_a5f62b127655e4 99
+app/src/main/java/me/rerere/rikkahub/data/db/entity/OutboxMessageEntity.kt
+  s_50b59fda753c62::t_78f61e1cf9ccdf 5,13-16
+  s_50b59fda753c62::t_19bf30cb0b5928 1-4,6-12,17-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "a10ab1cf94471df7c0eefca7da850c35d979cc80",
+  "prompts": {},
+  "sessions": {
+    "s_50b59fda753c62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6277ec8d-1128-4fb6-9901-4ab2fe665c2d",
+        "model": "xing4.1-flash-preview"
+      },
+      "human_author": "liyf37 <liyf37@chinatelecom.cn>"
+    }
+  }
+}
