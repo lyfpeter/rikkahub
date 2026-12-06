@@ -608,6 +608,29 @@ class ChatService(
                             ?: return@afterPreviousGeneration
                         session.flush()
 
+                        // 决策回传服务端（2026-12-06 闭环）：服务端审批核还挂起在
+                        // await_approval_decision——不回传它会一直等到超时（fail-closed
+                        // 拒绝执行），本地重发的轮次也会在 lane 上排队。幂等（重复/
+                        // 过期 → ok=false 不算异常），网络失败记日志不阻断本地继续。
+                        runCatching {
+                            val sid = withLoadedSession(conversationId, createIfMissing = false) {
+                                it.state.value.config?.lyfclawSessionId
+                            }
+                            if (!sid.isNullOrBlank()) {
+                                val ok = lyfclawChatService?.submitToolApproval(
+                                    sessionId = sid,
+                                    toolCallId = toolCallId,
+                                    approved = approved,
+                                    reason = reason,
+                                )
+                                if (ok != true) {
+                                    Log.w(TAG, "tool-approval 回传未接受 toolCallId=$toolCallId（可能已决策/过期）")
+                                }
+                            }
+                        }.onFailure {
+                            Log.w(TAG, "tool-approval 回传失败（本地态已更新，继续本轮）: ${it.message}")
+                        }
+
                         // 审批结果写回后，把这一轮重新交给后端继续；本地不再执行 Agent 循环
                         if (!updated.isAwaitingToolApproval) {
                             val conversation = session.state.value
@@ -757,6 +780,9 @@ class ChatService(
                     is LyfclawSseEvent.Speaker -> {
                         // 群会话专属：1:1 直达流不会发发言人边界
                     }
+                    is LyfclawSseEvent.Approval -> {
+                        // 发送流内不下发审批事件（走订阅流通道），防御兼容
+                    }
                 }
             }
             // lyfclaw 后端不跑本地工具审批，这一轮到此结束
@@ -873,6 +899,7 @@ class ChatService(
                     }
                     is LyfclawSseEvent.Cancelled -> Unit
                     is LyfclawSseEvent.Snapshot -> Unit
+                    is LyfclawSseEvent.Approval -> Unit
                 }
             }
             session.flush()
@@ -1505,9 +1532,59 @@ class ChatService(
                 withLoadedSession(conversationId, createIfMissing = false) {
                     persistLyfclawSession(it, event.sessionId)
                 }
+            is LyfclawSseEvent.Approval ->
+                applyRemoteApprovalEvent(conversationId, event)
             else -> Unit
         }
     }
+
+    /**
+     * 服务端审批事件落地（订阅流桥）：
+     * - `request` → 把对应 toolCallId 的 tool part 标 Pending（卡片上出现批准/拒绝按钮）；
+     *   本地没有该 toolCallId（跨端决策/别端发的轮次）→ 追加一个待审 Tool part 到
+     *   末尾 assistant 节点，使其在 UI 可见可决。
+     * - `decided|expired` → 决策已在他端落地：本地撤 Pending（标 Auto），让轮次恢复。
+     */
+    private suspend fun applyRemoteApprovalEvent(conversationId: Uuid, event: LyfclawSseEvent.Approval) {
+        withLoadedSession(conversationId, createIfMissing = false) { session ->
+            val updated = session.tryUpdate { conv ->
+                when (event.kind) {
+                    "request" -> {
+                        val ids = conv.currentMessages.flatMap { it.getTools() }.map { it.toolCallId }.toSet()
+                        if (event.toolCallId in ids) {
+                            conv.withToolApproval(event.toolCallId, ToolApprovalState.Pending)
+                        } else {
+                            // 别端轮次产生的审批：末节点 assistant 追加可见的待审 tool part
+                            val part = UIMessagePart.Tool(
+                                toolCallId = event.toolCallId,
+                                toolName = event.toolName,
+                                input = "",
+                                approvalState = ToolApprovalState.Pending,
+                            )
+                            val nodes = conv.messageNodes.toMutableList()
+                            val last = nodes.lastOrNull() ?: return@tryUpdate null
+                            val msgs = last.messages.toMutableList()
+                            val idx = msgs.indexOfLast { it.role == MessageRole.ASSISTANT }
+                            if (idx < 0) return@tryUpdate null
+                            msgs[idx] = msgs[idx].copy(
+                                parts = msgs[idx].parts +
+                                    UIMessagePart.Text("等待审批：${event.toolName}（${event.summary}）") + part,
+                            )
+                            nodes[nodes.lastIndex] = last.copy(messages = msgs)
+                            conv.copy(messageNodes = nodes)
+                        }
+                    }
+                    "decided", "expired" -> {
+                        // 他端已决策：本地清 Pending（未决按钮撤掉；结果由后续 node_update/snapshot 补）
+                        conv.withToolApproval(event.toolCallId, ToolApprovalState.Auto)
+                    }
+                    else -> null
+                }
+            }
+            if (updated != null) session.flush()
+        }
+    }
+
 
     /**
      * 把 scoped 会话键写入 [ConversationConfig]，并把同步水位推进到当前时刻。

@@ -13,6 +13,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -349,6 +350,42 @@ class LyfclawChatService(
     }
 
     /**
+     * 回传工具审批决策（`POST /api/tenant/sessions/{session_id}/tool-approval`）。
+     *
+     * 服务端 `decide_approval` 幂等：重复 / 未知 id / 过期 → `ok=false` 带 reason
+     * （不算异常）；网络失败才抛。移动端审批闭环（2026-12-06 前该端点是哑的，
+     * 客户端也从不调用——决策只写本地态，服务端审批核一直挂起）。
+     */
+    suspend fun submitToolApproval(
+        sessionId: String,
+        toolCallId: String,
+        approved: Boolean,
+        reason: String = "",
+    ): Boolean = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val payload = buildJsonObject {
+            put("toolCallId", toolCallId)
+            put("approved", approved)
+            if (reason.isNotBlank()) put("reason", reason)
+        }.toString()
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/sessions/$sessionId/tool-approval")
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("tool-approval failed: ${resp.code} $body")
+            json.parseToJsonElement(body).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true
+        }
+    }
+
+    /**
      * 发送消息到 lyfclaw 后端，返回 SSE 事件流。
      *
      * 使用 OkHttp streaming 模式逐行读取 SSE 响应，每解析到一条完整事件就 emit，
@@ -606,6 +643,12 @@ class LyfclawChatService(
                     val callId = obj["call_id"]?.jsonPrimitive?.contentOrNull ?: ""
                     LyfclawSseEvent.Tool(toolName, callId, obj["text"]?.jsonPrimitive?.contentOrNull ?: "")
                 }
+                "approval" -> {
+                    // 审批事件桥（sessions/approval_events.py）：{kind: request|decided|expired, approval}
+                    val kind = obj["kind"]?.jsonPrimitive?.contentOrNull ?: return null
+                    val approval = obj["approval"]?.jsonObject ?: return null
+                    LyfclawSseEvent.Approval(kind, approval)
+                }
                 else -> null
             }
         } catch (e: Exception) {
@@ -648,6 +691,28 @@ sealed class LyfclawSseEvent {
         fun revIfPresent(): Long =
             payload?.get("rev")?.jsonPrimitive?.longOrNull ?: 0L
     }
+    /**
+     * 审批事件（订阅流，服务端 sessions/approval_events.py 桥）：
+     * `kind=request` 新审批待决（approval 里带 toolCallId/工具名/摘要/风险级），
+     * `kind=decided|expired` 决策或超时落地（客户端撤卡）。
+     */
+    data class Approval(
+        val kind: String,
+        val approval: JsonObject,
+    ) : LyfclawSseEvent() {
+        val toolCallId: String
+            get() = approval["id"]?.jsonPrimitive?.contentOrNull ?: ""
+
+        val toolName: String
+            get() = approval["tool_name"]?.jsonPrimitive?.contentOrNull ?: ""
+
+        val summary: String
+            get() = approval["summary"]?.jsonPrimitive?.contentOrNull ?: ""
+
+        val riskLevel: String
+            get() = approval["risk_level"]?.jsonPrimitive?.contentOrNull ?: "high"
+    }
+
     /**
      * 群聊发言人边界：其后到下一个 Speaker 之前的所有 delta/node_update 都属于该 bot。
      * 客户端据此为每位发言人开一个新的 assistant 消息节点（标注 [displayName]）。
