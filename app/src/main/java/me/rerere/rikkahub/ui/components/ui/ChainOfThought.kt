@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
@@ -70,6 +71,10 @@ fun <T> ChainOfThought(
     steps: List<T>,
     collapsedVisibleCount: Int = 2,
     collapsedAdaptiveWidth: Boolean = false,
+    // 折叠态摘要（2026-12-06 任务链三端对齐）：可选「这一轮干了哪几类事」的
+    // 动词分组文案，折叠按钮右侧随行展示（「跑了命令、读了文件、搜了网页」）；
+    // 空串不渲染，既有调用点零改动
+    collapsedSummary: String = "",
     content: @Composable ChainOfThoughtScope.(T) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -137,6 +142,18 @@ fun <T> ChainOfThought(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    // 折叠态动词分组摘要（2026-12-06）：「展开」行右侧随行展示，
+                    // 收起时一眼看出这轮干了哪几类事（与企微/Web 终态卡同语义）
+                    if (!expanded && collapsedSummary.isNotBlank()) {
+                        Text(
+                            modifier = Modifier.padding(start = 8.dp),
+                            text = collapsedSummary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 

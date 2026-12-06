@@ -48,6 +48,7 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.ui.SpeakerSnapshot
 import me.rerere.ai.ui.ToolApprovalState
+import me.rerere.ai.ui.ToolPartStatus
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.isEmptyInputMessage
@@ -957,6 +958,9 @@ class ChatService(
                     .mapNotNull { out -> (out as? JsonObject)?.let(::mapLyfclawPart) },
                 approvalState = mapLyfclawApproval(part["approvalState"]?.jsonPrimitive?.contentOrNull),
                 metadata = part["metadata"] as? JsonObject,
+                // 服务端状态（running/ok/failed/interrupted）——失败在步骤卡直接标红，
+                // 不再靠 output 文本判别（2026-12-06 任务链三端对齐）
+                status = part["status"]?.jsonPrimitive?.contentOrNull ?: ToolPartStatus.OK,
             )
             else -> null
         }

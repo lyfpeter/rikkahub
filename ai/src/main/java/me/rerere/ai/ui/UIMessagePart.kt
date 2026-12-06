@@ -59,6 +59,14 @@ enum class ServerToolStatus {
     FAILED,
 }
 
+/** lyfclaw 快照里 [UIMessagePart.Tool.status] 的取值（缺省视为成功） */
+object ToolPartStatus {
+    const val OK = "ok"
+    const val RUNNING = "running"
+    const val FAILED = "failed"
+    const val INTERRUPTED = "interrupted"
+}
+
 /** The kind of text carried by a reasoning part. */
 @Serializable
 enum class ReasoningType {
@@ -191,12 +199,20 @@ sealed class UIMessagePart {
         // 本地执行的起止时间，只统计真正运行工具的耗时；拒绝、问答和旧消息都为空
         val startedAt: Instant? = null,
         val finishedAt: Instant? = null,
+        // lyfclaw node_update 快照的服务端状态（running/ok/failed/interrupted）；
+        // 缺省 ok 兼容旧快照与本地执行工具（2026-12-06 任务链三端对齐：
+        // 失败显式标红，不再靠 output 文本判别）
+        val status: String = ToolPartStatus.OK,
     ) : UIMessagePart() {
         /** Whether the tool has been executed (has output) */
         val isExecuted: Boolean get() = output.isNotEmpty()
 
         /** Whether the tool is pending user approval */
         val isPending: Boolean get() = !isExecuted && approvalState is ToolApprovalState.Pending
+
+        /** 服务端标记的失败/中断（旧数据无 status 视为成功） */
+        val isServerFailed: Boolean
+            get() = status == ToolPartStatus.FAILED || status == ToolPartStatus.INTERRUPTED
 
         /** Whether generation can resume and handle this tool immediately */
         val canResumeExecution: Boolean get() = !isExecuted && approvalState.canResumeToolExecution()

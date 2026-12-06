@@ -164,10 +164,22 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
             }
         },
         label = {
+            // 失败态显式标红（2026-12-06 任务链三端对齐）：服务端 status=failed/interrupted
+            // 时标题带「✗ 失败」标注，不静默成普通完成；exit code 在输出摘要里
+            // （后端 done 帧带「失败（exit N）」摘要 → output text part）
+            val serverFailed = tool.isServerFailed && !loading
             Text(
-                text = renderer.title(context),
+                text = if (serverFailed) {
+                    stringResource(R.string.chat_message_tool_step_failed, renderer.title(context))
+                } else {
+                    renderer.title(context)
+                },
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.secondary,
+                color = if (serverFailed) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.secondary
+                },
                 modifier = Modifier.shimmer(isLoading = loading),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
