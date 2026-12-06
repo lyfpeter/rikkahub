@@ -303,6 +303,8 @@ class VoiceMessageRecorderState internal constructor(
     private val recorder: VoiceAudioRecorder,
     private val scope: CoroutineScope,
     private val maxDurationMs: Long,
+    /** 错误文案（i18n 注入）。 */
+    private val errorTexts: VoiceErrorTexts,
     /** 把一段录音交给后端转写（上传 + STT），返回识别文本。 */
     private val transcribe: suspend (File) -> String,
 ) {
@@ -364,7 +366,7 @@ class VoiceMessageRecorderState internal constructor(
                 val result = recorder.stop()
                 if (result == null) {
                     phase = VoiceRecorderPhase.Idle
-                    errorMessage = "没有录到有效音频"
+                    errorMessage = errorTexts.noAudio
                     return@launch
                 }
                 pendingFile = result.file
@@ -374,7 +376,7 @@ class VoiceMessageRecorderState internal constructor(
                 val text = transcribe(result.file)
                 transcript = text
                 phase = VoiceRecorderPhase.Recorded
-                if (text.isBlank()) errorMessage = "未识别到语音内容"
+                if (text.isBlank()) errorMessage = errorTexts.emptyTranscript
             } catch (e: Exception) {
                 phase = VoiceRecorderPhase.Recorded
                 errorMessage = e.message
@@ -442,11 +444,24 @@ fun rememberVoiceMessageRecorderState(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dir = remember { File(context.cacheDir, "voice").apply { mkdirs() } }
+    // 错误文案（i18n；状态类运行在非 Composable 协程，注入已解析字符串）
+    val errorTexts = VoiceErrorTexts(
+        noAudio = stringResource(R.string.lyfclaw_voice_no_audio),
+        emptyTranscript = stringResource(R.string.chat_page_voice_empty),
+    )
     // 转写闭包会随重建（settings/token）变化，用 rememberUpdatedState 让状态机始终调用最新实现，
     // 又不必因闭包身份变化而重建整个录音器。
     val latestTranscribe = rememberUpdatedState(transcribe)
-    return remember(scope, maxDurationMs) {
+    return remember(scope, maxDurationMs, errorTexts) {
         val recorder = VoiceAudioRecorder(outputDir = dir, scope = scope)
-        VoiceMessageRecorderState(recorder, scope, maxDurationMs) { file -> latestTranscribe.value(file) }
+        VoiceMessageRecorderState(
+            recorder, scope, maxDurationMs, errorTexts,
+        ) { file -> latestTranscribe.value(file) }
     }
 }
+
+/** 录音条错误文案（i18n 注入，2026-12-07 遗留 #9：此前硬编码中文）。 */
+class VoiceErrorTexts(
+    val noAudio: String,
+    val emptyTranscript: String,
+)

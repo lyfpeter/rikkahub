@@ -136,7 +136,10 @@ class LyfclawPushService : Service() {
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        alarmManager.setExactAndAllowWhileIdle(
+        // inexact（2026-12-07 遗留 #6）：setExact 未声明 SCHEDULE_EXACT_ALARM 权限
+        // 在 API 31+ 实际静默降级且制造权限告警噪音；60s 级保活对精度无要求
+        // （Doze 弹性窗口足以覆盖），AllowWhileIdle 保 Doze 下仍触发。
+        alarmManager.setAndAllowWhileIdle(
             AlarmManager.ELAPSED_REALTIME_WAKEUP,
             SystemClock.elapsedRealtime() + 60_000,
             pendingIntent,

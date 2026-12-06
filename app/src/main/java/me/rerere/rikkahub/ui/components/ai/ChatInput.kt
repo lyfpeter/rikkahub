@@ -138,6 +138,8 @@ fun ChatInput(
     onDismissFailedOutbox: (Uuid) -> Unit = {},
 ) {
     val toaster = LocalToaster.current
+    // 离线提示（2026-12-07 遗留 #5）：宽提示条（发送不禁——outbox 落库兜着）
+    val networkAvailable by me.rerere.rikkahub.ui.hooks.rememberNetworkAvailable()
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -165,12 +167,13 @@ fun ChatInput(
 
     // 语音：本地录音 → 上传后端 → 后端 STT（客户端不做任何转写）
     val lyfclawChatService: me.rerere.rikkahub.service.LyfclawChatService = koinInject()
+    val noBotError = stringResource(R.string.lyfclaw_no_available_bot)
     val voiceRecorder = rememberVoiceMessageRecorderState(
         transcribe = { file ->
             val botLabel = settings.lyfclawBotLabel.ifBlank {
                 lyfclawChatService.fetchBots().firstOrNull()?.label.orEmpty()
             }
-            if (botLabel.isBlank()) throw IllegalStateException("lyfclaw 后端没有可用的 bot")
+            if (botLabel.isBlank()) throw IllegalStateException(noBotError)
             val path = lyfclawChatService.uploadAudio(botLabel, file)
             lyfclawChatService.transcribe(path)
         },
@@ -219,6 +222,17 @@ fun ChatInput(
                 .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (!networkAvailable) {
+                Text(
+                    stringResource(R.string.lyfclaw_offline_banner),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    maxLines = 1,
+                )
+            }
             if (failedOutbox.isNotEmpty()) {
                 FailedOutboxBanner(
                     items = failedOutbox,
@@ -309,13 +323,18 @@ fun ChatInput(
                         // 推理等级由后端按 bot 配置决定；客户端不再持有模型能力清单，这里不再显示本地切换入口
                         Spacer(modifier = Modifier.weight(1f))
 
-                        ActionIconButton(
-                            onClick = onMoreClick
-                        ) {
-                            Icon(
-                                imageVector = HugeIcons.Add01,
-                                contentDescription = stringResource(R.string.more_options)
-                            )
+                        // lyfclaw 模式隐藏附件「+」入口（2026-12-07 遗留 #4）：
+                        // runLyfclawTurn 只提取 Text parts——选了的图片/文档不会发给
+                        // 后端（静默丢弃），呈现假成功。语音走专用 upload 链不受影响。
+                        if (!settings.isLyfclawEnabled) {
+                            ActionIconButton(
+                                onClick = onMoreClick
+                            ) {
+                                Icon(
+                                    imageVector = HugeIcons.Add01,
+                                    contentDescription = stringResource(R.string.more_options)
+                                )
+                            }
                         }
 
                         ActionIconButton(
@@ -759,7 +778,8 @@ private fun FailedOutboxBanner(
                             .padding(horizontal = 8.dp),
                     ) {
                         Text(
-                            "未发出：${item.text}".let { if (it.length > 40) it.take(40) + "…" else it },
+                            stringResource(R.string.lyfclaw_outbox_banner_unsent, item.text)
+                                .let { if (it.length > 40) it.take(40) + "…" else it },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             maxLines = 1,
@@ -776,11 +796,11 @@ private fun FailedOutboxBanner(
                     TextButton(
                         onClick = { onRetry(item) },
                         contentPadding = PaddingValues(horizontal = 8.dp),
-                    ) { Text("重试") }
+                    ) { Text(stringResource(R.string.lyfclaw_outbox_retry)) }
                     TextButton(
                         onClick = { onDismiss(item.id) },
                         contentPadding = PaddingValues(horizontal = 8.dp),
-                    ) { Text("放弃") }
+                    ) { Text(stringResource(R.string.lyfclaw_outbox_dismiss)) }
                 }
             }
         }

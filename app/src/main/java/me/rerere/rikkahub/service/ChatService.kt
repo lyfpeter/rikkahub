@@ -681,7 +681,7 @@ class ChatService(
         if (saved.isNotBlank()) return saved
         val bots = lyfclawChatService?.fetchBots().orEmpty()
         val label = bots.firstOrNull()?.label
-            ?: throw IllegalStateException("lyfclaw 后端没有可用的 bot，请检查账号/租户配置")
+            ?: throw IllegalStateException(context.getString(R.string.lyfclaw_no_available_bot))
         settingsStore.update { it.copy(lyfclawBotLabel = label) }
         return label
     }
@@ -912,7 +912,14 @@ class ChatService(
                         // 单个成员失败不中断其余：把错误写进该成员节点，继续收下一个 speaker
                         val nodeId = currentSpeakerNodeId
                         if (nodeId != null) {
-                            renderInto(nodeId, listOf(UIMessagePart.Text("[错误] ${event.message}")))
+                            renderInto(
+                                nodeId,
+                                listOf(
+                                    UIMessagePart.Text(
+                                        context.getString(R.string.lyfclaw_group_member_error, event.message)
+                                    )
+                                ),
+                            )
                         } else {
                             addError(Exception(event.message), session.id, title = context.getString(R.string.error_title_send_message))
                         }
@@ -973,16 +980,33 @@ class ChatService(
         return generated
     }
 
-    /** label → displayName 缓存（一次拉取，整个群轮次共用）。 */
+    /** label → displayName 缓存（TTL 兜底，2026-12-07 遗留 #8：此前只判 isEmpty 永不失效）。 */
     @Volatile
     private var botDisplayNameCache: Map<String, String> = emptyMap()
 
-    private suspend fun resolveBotDisplayName(label: String): String {
-        if (botDisplayNameCache.isEmpty()) {
-            botDisplayNameCache = lyfclawChatService?.fetchBots()
-                .orEmpty()
-                .associate { it.label to it.displayName.ifBlank { it.label } }
+    @Volatile
+    private var botsCache: List<me.rerere.rikkahub.service.LyfclawBot>? = null
+
+    @Volatile
+    private var botsCacheAt: Long = 0L
+
+    /** fetchBots 的 TTL 缓存（5 分钟）：显示名 / botId 解析 / 群成员名共用一份拉取。 */
+    private suspend fun cachedBots(): List<me.rerere.rikkahub.service.LyfclawBot> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        botsCache?.takeIf { now - botsCacheAt < 5 * 60_000 }?.let { return it }
+        return runCatching {
+            lyfclawChatService?.fetchBots().orEmpty()
+        }.getOrElse {
+            botsCache ?: emptyList() // 拉失败回退旧缓存（即便过期），不再裸奔
+        }.also {
+            botsCache = it
+            botsCacheAt = now
+            botDisplayNameCache = it.associate { b -> b.label to b.displayName.ifBlank { b.label } }
         }
+    }
+
+    private suspend fun resolveBotDisplayName(label: String): String {
+        if (botDisplayNameCache.isEmpty()) cachedBots()
         return botDisplayNameCache[label] ?: label
     }
 
@@ -1061,35 +1085,53 @@ class ChatService(
         onPushEvent: (BotPushEvent) -> Unit,
     ) {
         val svc = lyfclawChatService ?: return
-        try {
-            svc.subscribeBot(botLabel)
-                .retryWhen { cause, attempt ->
-                    if (cause is CancellationException) return@retryWhen false
-                    val msg = cause.message.orEmpty()
-                    if (msg.contains("401") || msg.contains("403")) {
-                        Log.w(TAG, "lyfclaw bot 推送认证失败，停止重连: $msg")
-                        return@retryWhen false
+        // 外层收口循环（2026-12-07 遗留 #6）：服务端正常关流（collect 完成、无异常）
+        // 不再静默死掉——退避后重建订阅；认证失败（401/403）唯一退出条件。
+        while (currentCoroutineContext().isActive) {
+            try {
+                svc.subscribeBot(botLabel)
+                    .retryWhen { cause, attempt ->
+                        if (cause is CancellationException) return@retryWhen false
+                        val msg = cause.message.orEmpty()
+                        if (msg.contains("401") || msg.contains("403")) {
+                            // 认证失败以运行时异常穿透 while 循环（返回 false 只会让流
+                            // 正常完成，外层会把这当可恢复断开无限死磕）
+                            throw IllegalStateException("lyfclaw-auth-failed: $msg")
+                        }
+                        // 上限 10 次（与页面订阅一致）：服务端长宕不至于无限退避空转；
+                        // 循环外层还会以 30s 满退避兜底再试（非认证类断开）
+                        if (attempt >= 10) {
+                            Log.w(TAG, "lyfclaw bot 推送重连达上限，本轮放弃 (attempt=$attempt)")
+                            return@retryWhen false
+                        }
+                        Log.w(TAG, "lyfclaw bot 推送订阅断开 (attempt=$attempt)，准备重连: ${cause.message}")
+                        delay(reconnectDelayMillis(attempt))
+                        true
                     }
-                    Log.w(TAG, "lyfclaw bot 推送订阅断开 (attempt=$attempt)，准备重连: ${cause.message}")
-                    delay(reconnectDelayMillis(attempt))
-                    true
-                }
-                .collect { obj ->
-                    val type = obj["type"]?.jsonPrimitive?.contentOrNull ?: return@collect
-                    if (type == "push") {
-                        onPushEvent(
-                            BotPushEvent(
-                                type = type,
-                                sessionId = obj["session_id"]?.jsonPrimitive?.contentOrNull,
-                                conversationId = obj["conversation_id"]?.jsonPrimitive?.contentOrNull,
+                    .collect { obj ->
+                        val type = obj["type"]?.jsonPrimitive?.contentOrNull ?: return@collect
+                        if (type == "push") {
+                            onPushEvent(
+                                BotPushEvent(
+                                    type = type,
+                                    sessionId = obj["session_id"]?.jsonPrimitive?.contentOrNull,
+                                    conversationId = obj["conversation_id"]?.jsonPrimitive?.contentOrNull,
+                                ),
                             )
-                        )
+                        }
                     }
-                }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "lyfclaw bot 推送订阅异常: ${e.message}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalStateException) {
+                // 认证失败（retryWhen 穿透标记）：停止订阅，由 token 刷新/用户重登后再开
+                Log.w(TAG, "lyfclaw bot 推送认证失败，停止订阅 bot=$botLabel: ${e.message}")
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "lyfclaw bot 推送订阅异常: ${e.message}")
+            }
+            // 正常完成或重试达上限：满退避再试（认证失败已 return）
+            Log.w(TAG, "lyfclaw bot 推送订阅结束，30s 后重建 bot=$botLabel")
+            delay(30_000)
         }
     }
 
@@ -1217,9 +1259,8 @@ class ChatService(
      * scoped 会话键（`bot:<botId>:conv:<cid>`）。
      */
     private suspend fun resolveLyfclawBotId(conversationId: Uuid, botLabel: String): String? {
-        val fromServer = runCatching {
-            lyfclawChatService?.fetchBots()?.firstOrNull { it.label == botLabel }?.botId
-        }.getOrNull()?.takeIf { it.isNotBlank() }
+        val fromServer = cachedBots().firstOrNull { it.label == botLabel }?.botId
+            ?.takeIf { it.isNotBlank() }
         if (fromServer != null) return fromServer
         val stored = withContext(Dispatchers.IO) {
             conversationRepo.getConversationById(conversationId)?.config?.lyfclawSessionId
@@ -1494,9 +1535,12 @@ class ChatService(
                         if (cause is CancellationException) return@retryWhen false
                         val msg = cause.message.orEmpty()
                         if (msg.contains("401") || msg.contains("403")) {
-                            Log.w(TAG, "lyfclaw 推送认证失败，停止重连: $msg")
-                            return@retryWhen false
+                            // 认证失败穿透（返回 false 只是正常完成，外层 while 会死磕）
+                            throw IllegalStateException("lyfclaw-auth-failed: $msg")
                         }
+                        // 重试上限：与 bot 推送一致（服务端长宕不无限退避；
+                        // 外层 2s 慢循环兜底）
+                        if (attempt >= 10) return@retryWhen false
                         Log.w(TAG, "lyfclaw 推送订阅断开，准备重连: ${cause.message}")
                         delay(reconnectDelayMillis(attempt))
                         true
@@ -1504,6 +1548,9 @@ class ChatService(
                     .collect { event -> applyLyfclawPush(conversationId, event) }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "lyfclaw 推送认证失败，停止订阅: ${e.message}")
+                return
             } catch (e: Exception) {
                 Log.w(TAG, "lyfclaw 推送订阅异常: ${e.message}")
                 delay(2_000)
@@ -1611,7 +1658,9 @@ class ChatService(
                             if (idx < 0) return@tryUpdate null
                             msgs[idx] = msgs[idx].copy(
                                 parts = msgs[idx].parts +
-                                    UIMessagePart.Text("等待审批：${event.toolName}（${event.summary}）") + part,
+                                    UIMessagePart.Text(
+                                        context.getString(R.string.lyfclaw_approval_pending_prefix, event.toolName, event.summary)
+                                    ) + part,
                             )
                             nodes[nodes.lastIndex] = last.copy(messages = msgs)
                             conv.copy(messageNodes = nodes)
@@ -1958,6 +2007,22 @@ class ChatService(
             transform = { it.copy(customSystemPrompt = systemPrompt) },
             persist = { conversationRepo.updateCustomSystemPrompt(conversationId, systemPrompt) },
         )
+    }
+
+    /**
+     * 群成员更新（2026-12-07 遗留 #3：此前建群时固化零入口）。
+     * 空表 = 转回单聊；后续轮次按新成员跑（[runLyfclawTurn] 每轮读 config）。
+     */
+    suspend fun updateGroupMembers(conversationId: Uuid, memberLabels: List<String>) {
+        withLoadedSession(conversationId) { session ->
+            session.updateMetadata(
+                transform = { conv ->
+                    val config = conv.config ?: return@updateMetadata conv
+                    conv.copy(config = config.copy(groupMemberBotLabels = memberLabels))
+                },
+                persist = { updated -> conversationRepo.updateConversationConfig(updated) },
+            )
+        }
     }
 
     suspend fun updateTitle(conversationId: Uuid, title: String) {

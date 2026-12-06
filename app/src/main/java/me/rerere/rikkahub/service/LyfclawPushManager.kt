@@ -19,6 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.event.AppEvent
+import me.rerere.rikkahub.ui.hooks.getOrCreateLyfclawBotConversationId
 import me.rerere.rikkahub.data.event.AppEventBus
 
 private const val TAG = "LyfclawPushMgr"
@@ -188,13 +189,19 @@ class LyfclawPushManager(
                     )
                 }
             } else {
-                // 未知会话：发通知（用户打开后会发现新消息）
+                // 未知会话：通知深链回退该 bot 的固定窗口（2026-12-07 遗留 #10a：
+                // 此前 Uuid.random() 假 ID，点开落进空会话）——固定窗口与本机
+                // 其他入口（抽屉/冷启动）同键，打开即可见新消息。
                 if (!isForeground.value) {
+                    val effLabel = botLabel.ifBlank {
+                        settingsStore.settingsFlow.value.lyfclawBotLabel.ifBlank { "lyfclaw" }
+                    }
+                    val fallbackConvId = context.getOrCreateLyfclawBotConversationId(effLabel)
                     appEventBus.tryEmit(
                         AppEvent.LyfclawPushReceived(
-                            conversationId = kotlin.uuid.Uuid.random(),
-                            senderName = botLabel.ifBlank { "lyfclaw" },
-                            contentPreview = "新消息",
+                            conversationId = kotlin.uuid.Uuid.parse(fallbackConvId),
+                            senderName = effLabel,
+                            contentPreview = context.getString(me.rerere.rikkahub.R.string.lyfclaw_push_new_message),
                         )
                     )
                 }

@@ -3,12 +3,21 @@ package me.rerere.rikkahub.ui.pages.chat
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -39,7 +48,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -63,6 +74,7 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
 import me.rerere.hugeicons.stroke.Menu03
 import me.rerere.hugeicons.stroke.MessageAdd01
+import me.rerere.hugeicons.stroke.UserGroup
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
@@ -71,6 +83,7 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.voice.VoicePlaybackController
 import me.rerere.rikkahub.service.ChatError
+import me.rerere.rikkahub.service.LyfclawBot
 import me.rerere.rikkahub.service.LyfclawChatService
 import me.rerere.rikkahub.ui.components.ai.ChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.ai.ChatInput
@@ -343,6 +356,9 @@ private fun ChatPageContent(
                     },
                     onUpdateTitle = {
                         vm.updateTitle(it)
+                    },
+                    onUpdateGroupMembers = {
+                        vm.updateGroupMembers(it)
                     }
                 )
             },
@@ -556,7 +572,8 @@ private fun TopBar(
     previewMode: Boolean,
     onClickMenu: () -> Unit,
     onNewChat: () -> Unit,
-    onUpdateTitle: (String) -> Unit
+    onUpdateTitle: (String) -> Unit,
+    onUpdateGroupMembers: (List<String>) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -625,6 +642,26 @@ private fun TopBar(
             }
         },
         actions = {
+            // 群成员管理（2026-12-07 遗留 #3）：群会话顶栏入口
+            var showGroupManager by remember { mutableStateOf(false) }
+            if (groupMembers.isNotEmpty() || settings.isLyfclawEnabled) {
+                IconButton(
+                    onClick = { showGroupManager = true }
+                ) {
+                    Icon(HugeIcons.UserGroup, "Group Members")
+                }
+            }
+            if (showGroupManager) {
+                GroupMemberManagerSheet(
+                    currentMembers = groupMembers.map { it.first },
+                    onDismiss = { showGroupManager = false },
+                    onUpdate = { labels ->
+                        onUpdateGroupMembers(labels)
+                        showGroupManager = false
+                    },
+                )
+            }
+
             IconButton(
                 onClick = {
                     onClickMenu()
@@ -680,5 +717,69 @@ private fun TopBar(
                 }
             }
         )
+    }
+}
+
+/**
+ * 群成员管理（2026-12-07 遗留 #3）：拉全部 bot 复选成员；确认写回
+ * [ConversationConfig.groupMemberBotLabels]（空 = 转回单聊）。
+ */
+@Composable
+private fun GroupMemberManagerSheet(
+    currentMembers: List<String>,
+    onDismiss: () -> Unit,
+    onUpdate: (List<String>) -> Unit,
+) {
+    val lyfclawChatService: LyfclawChatService = koinInject()
+    var selected by remember(currentMembers) { mutableStateOf(currentMembers.toSet()) }
+    val allBots by androidx.compose.runtime.produceState(initialValue = emptyList<LyfclawBot>()) {
+        value = runCatching { lyfclawChatService.fetchBots() }.getOrDefault(emptyList())
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                stringResource(me.rerere.rikkahub.R.string.lyfclaw_group_manage_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(me.rerere.rikkahub.R.string.lyfclaw_group_manage_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                items(allBots) { bot ->
+                    val checked = bot.label in selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { selected = if (checked) selected - bot.label else selected + bot.label }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = checked, onCheckedChange = null)
+                        Text(
+                            bot.displayName.ifBlank { bot.label },
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
+                TextButton(onClick = onDismiss) { Text(stringResource(me.rerere.rikkahub.R.string.chat_page_cancel)) }
+                Button(
+                    onClick = { onUpdate(selected.toList()) },
+                    // 首位是群主：至少 1 人
+                    enabled = selected.isNotEmpty(),
+                ) { Text(stringResource(me.rerere.rikkahub.R.string.send)) }
+            }
+        }
     }
 }

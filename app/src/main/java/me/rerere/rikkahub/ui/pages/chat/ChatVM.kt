@@ -353,6 +353,13 @@ class ChatVM(
         }
     }
 
+    /** 群成员管理（2026-12-07 遗留 #3）。 */
+    fun updateGroupMembers(memberLabels: List<String>) {
+        viewModelScope.launch {
+            chatService.updateGroupMembers(_conversationId, memberLabels)
+        }
+    }
+
     fun updateWorkspaceCwd(workspaceCwd: String?) {
         viewModelScope.launch {
             chatService.updateWorkspaceCwd(_conversationId, workspaceCwd)

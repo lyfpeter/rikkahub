@@ -1853,4 +1853,15 @@
   <string name="stats_page_plan_monthly_tokens">Monthly tokens</string>
   <string name="stats_page_plan_monthly_cost">Monthly cost</string>
   <string name="stats_page_plan_no_budget">No quota budget configured for this plan.</string>
+  <string name="lyfclaw_no_available_bot">No available bot on the lyfclaw backend. Check your account/tenant settings.</string>
+  <string name="lyfclaw_group_member_error">[Error] %1$s</string>
+  <string name="lyfclaw_approval_pending_prefix">Awaiting approval: %1$s (%2$s)</string>
+  <string name="lyfclaw_push_new_message">New message</string>
+  <string name="lyfclaw_outbox_banner_unsent">Not sent: %1$s</string>
+  <string name="lyfclaw_outbox_retry">Retry</string>
+  <string name="lyfclaw_outbox_dismiss">Discard</string>
+  <string name="lyfclaw_voice_no_audio">No valid audio was recorded</string>
+  <string name="lyfclaw_offline_banner">Offline — messages will be sent when back online</string>
+  <string name="lyfclaw_group_manage_title">Group Members</string>
+  <string name="lyfclaw_group_manage_hint">First member is the group host. Empty selection is not allowed.</string>
 </resources>
