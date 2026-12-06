@@ -1,0 +1,39 @@
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageTools.kt
+  s_50b59fda753c62::t_4d6c0f5a4c14f4 167-170,172-176,178-182
+ai/src/main/java/me/rerere/ai/ui/UIMessagePart.kt
+  s_50b59fda753c62::t_7d8f3c0bf70f9c 202-204,213-214
+  s_50b59fda753c62::t_94b7de63e7e0f8 205,215
+  s_50b59fda753c62::t_0956bfbd33a831 62-69
+  s_50b59fda753c62::t_e897ecebf27790 216
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_50b59fda753c62::t_dc3311300fdabd 51
+  s_50b59fda753c62::t_eea4f654606c39 961-963
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ToolVerbGroups.kt
+  s_50b59fda753c62::t_9114d513ad3eea 1-79
+app/src/main/java/me/rerere/rikkahub/ui/components/ui/ChainOfThought.kt
+  s_50b59fda753c62::t_69db5de6bfca7e 145-156
+  s_50b59fda753c62::t_3f8170aefafbb9 74-77
+  s_50b59fda753c62::t_5c6ea95dd72f51 38
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
+  s_50b59fda753c62::t_85c46b76e90c10 336-342,348
+app/src/main/res/values-zh/strings.xml
+  s_50b59fda753c62::t_076223518b7fe0 245
+app/src/main/res/values/strings.xml
+  s_50b59fda753c62::t_c6b60978309f7b 245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "18e7c3824a91d2f1971f7bbc39db85310900339a",
+  "prompts": {},
+  "sessions": {
+    "s_50b59fda753c62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6277ec8d-1128-4fb6-9901-4ab2fe665c2d",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf37 <liyf37@chinatelecom.cn>"
+    }
+  }
+}
