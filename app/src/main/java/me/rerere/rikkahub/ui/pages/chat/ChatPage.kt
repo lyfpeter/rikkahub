@@ -348,6 +348,7 @@ private fun ChatPageContent(
             },
             bottomBar = {
                 val messageQueue by vm.messageQueue.collectAsStateWithLifecycle()
+                val failedOutbox by vm.failedOutbox.collectAsStateWithLifecycle(initialValue = emptyList())
                 ChatInput(
                     state = inputState,
                     messageQueue = messageQueue,
@@ -355,6 +356,9 @@ private fun ChatPageContent(
                     onBeginEditQueuedMessage = vm::beginEditQueuedMessage,
                     onFinishEditQueuedMessage = vm::finishEditQueuedMessage,
                     onResumeMessageQueue = vm::resumeMessageQueue,
+                    failedOutbox = failedOutbox,
+                    onRetryFailedOutbox = vm::retryFailedOutbox,
+                    onDismissFailedOutbox = vm::dismissFailedOutbox,
                     loading = loadingJob != null,
                     settings = setting,
                     assistant = assistant,

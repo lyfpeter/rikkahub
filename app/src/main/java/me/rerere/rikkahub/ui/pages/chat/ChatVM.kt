@@ -145,6 +145,14 @@ class ChatVM(
 
     val messageQueue = chatService.getMessageQueueFlow(_conversationId)
 
+    /** 发件箱失败停牌（outbox FAILED）：输入区上方横幅——重试 / 放弃。 */
+    val failedOutbox = chatService.getFailedOutboxFlow(_conversationId)
+
+    fun retryFailedOutbox(item: me.rerere.rikkahub.service.OutboxFailedItem) =
+        chatService.retryFailedOutbox(_conversationId, item)
+
+    fun dismissFailedOutbox(id: Uuid) = chatService.dismissFailedOutbox(_conversationId, id)
+
     fun removeQueuedMessage(id: Uuid) = chatService.removeQueuedMessage(_conversationId, id)
 
     fun beginEditQueuedMessage(id: Uuid) = chatService.beginEditQueuedMessage(_conversationId, id)

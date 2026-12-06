@@ -54,6 +54,8 @@ data class LyfclawGroupChatRequest(
     val text: String,
     val conversation_id: String,
     val web_search: Boolean = false,
+    // 幂等键（2026-12-06 P2 与 1:1 对齐）：群轮 outbox 重发带原 key 去重
+    val idempotency_key: String? = null,
 )
 
 @Serializable
@@ -435,6 +437,7 @@ class LyfclawChatService(
         targets: List<String>,
         text: String,
         conversationId: String,
+        idempotencyKey: String? = null,
     ): Flow<LyfclawSseEvent> = flow {
         val settings = settingsStore.settingsFlow.value
         val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
@@ -442,7 +445,7 @@ class LyfclawChatService(
 
         val requestBody = json.encodeToString(
             LyfclawGroupChatRequest.serializer(),
-            LyfclawGroupChatRequest(botLabels, targets, text, conversationId),
+            LyfclawGroupChatRequest(botLabels, targets, text, conversationId, idempotency_key = idempotencyKey),
         ).toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()

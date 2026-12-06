@@ -11,6 +11,16 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.db.dao.OutboxMessageDAO
 import me.rerere.rikkahub.data.db.entity.OutboxMessageEntity
 
+/** 失败停牌消息的 UI 投影（id = 原 outbox 幂等键，重试清行后新发送生成新键）。 */
+data class OutboxFailedItem(
+    val id: Uuid,
+    val text: String,
+    val answer: Boolean,
+    val error: String?,
+    val createdAt: Long,
+)
+
+
 /**
  * 持久发件箱（persistent outbox）：
  * enqueue 时落库 → 派发成功删除；失败停为 FAILED 供手动/下次进会话重试。
@@ -97,6 +107,21 @@ class OutboxManager(
     fun failedOf(conversationId: Uuid): Flow<List<OutboxMessageEntity>> =
         dao.listByConversation(conversationId.toString()).map { list ->
             list.filter { it.status == OutboxMessageEntity.STATUS_FAILED }
+        }
+
+    /** 失败停牌消息的 UI 投影流（不把 Room entity 泄出 service 层）。 */
+    fun failedItemsOf(conversationId: Uuid): Flow<List<OutboxFailedItem>> =
+        failedOf(conversationId).map { list ->
+            list.mapNotNull { row ->
+                val uid = runCatching { Uuid.parse(row.id) }.getOrNull() ?: return@mapNotNull null
+                OutboxFailedItem(
+                    id = uid,
+                    text = row.text,
+                    answer = row.answer,
+                    error = row.error,
+                    createdAt = row.createdAt,
+                )
+            }
         }
 
     /**

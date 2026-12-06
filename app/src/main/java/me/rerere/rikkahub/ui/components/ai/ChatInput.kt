@@ -17,6 +17,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -83,10 +84,11 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowUp02
+import me.rerere.hugeicons.stroke.Cancel01
+import me.rerere.hugeicons.stroke.CellularNetworkOffline
+import me.rerere.hugeicons.stroke.Fullscreen
 import me.rerere.hugeicons.stroke.Keyboard
 import me.rerere.hugeicons.stroke.Voice
-import me.rerere.hugeicons.stroke.Cancel01
-import me.rerere.hugeicons.stroke.Fullscreen
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.Settings
@@ -130,6 +132,10 @@ fun ChatInput(
     onResumeMessageQueue: () -> Unit = {},
     // 录音条「发送」回调：把音频产出 + 转写文本作为一轮消息提交（音频供气泡回放，文本供后端）
     onVoiceMessageSend: (VoiceMessageSendRequest) -> Unit = {},
+    // 发件箱失败停牌（outbox FAILED）：输入区下方横幅，用户可重试 / 放弃
+    failedOutbox: List<me.rerere.rikkahub.service.OutboxFailedItem> = emptyList(),
+    onRetryFailedOutbox: (me.rerere.rikkahub.service.OutboxFailedItem) -> Unit = {},
+    onDismissFailedOutbox: (Uuid) -> Unit = {},
 ) {
     val toaster = LocalToaster.current
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -213,6 +219,13 @@ fun ChatInput(
                 .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (failedOutbox.isNotEmpty()) {
+                FailedOutboxBanner(
+                    items = failedOutbox,
+                    onRetry = onRetryFailedOutbox,
+                    onDismiss = onDismissFailedOutbox,
+                )
+            }
             MessageQueuePanel(
                 state = messageQueue,
                 onRemove = onRemoveQueuedMessage,
@@ -705,6 +718,69 @@ private fun FullScreenEditor(
                             unfocusedContainerColor = Color.Transparent,
                         ),
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 发件箱失败停牌横幅（outbox FAILED，2026-12-06 闭环收口）：
+ * 掉线/断流后停牌的消息在此给用户**显式裁决**——重试（新一轮，新幂等键）
+ * 或放弃（清行）。不自动重放（后端可能已跑完整轮，自动重发=重复回复）。
+ */
+@Composable
+private fun FailedOutboxBanner(
+    items: List<me.rerere.rikkahub.service.OutboxFailedItem>,
+    onRetry: (me.rerere.rikkahub.service.OutboxFailedItem) -> Unit,
+    onDismiss: (Uuid) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (item in items) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
+                tonalElevation = 0.dp,
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.CellularNetworkOffline,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                    ) {
+                        Text(
+                            "未发出：${item.text}".let { if (it.length > 40) it.take(40) + "…" else it },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 1,
+                        )
+                        item.error?.takeIf { it.isNotBlank() }?.let { reason ->
+                            Text(
+                                reason,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.7f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { onRetry(item) },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("重试") }
+                    TextButton(
+                        onClick = { onDismiss(item.id) },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("放弃") }
                 }
             }
         }

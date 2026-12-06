@@ -338,6 +338,21 @@ class ChatService(
     fun getMessageQueueFlow(conversationId: Uuid): StateFlow<MessageQueueState> =
         sessionManager.getMessageQueueFlow(conversationId)
 
+    /** 发件箱失败停牌消息流（outbox FAILED 行：UI 横幅消费，2026-12-06 闭环收口）。 */
+    fun getFailedOutboxFlow(conversationId: Uuid): Flow<List<OutboxFailedItem>> =
+        outboxManager?.failedItemsOf(conversationId) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    /** 放弃一条失败停牌消息（清行；重试走 [retryFailedOutbox]）。 */
+    fun dismissFailedOutbox(conversationId: Uuid, id: Uuid) {
+        outboxManager?.clearFailed(id)
+    }
+
+    /** 重试：清旧行 + 重新入队（新 outbox 行 = 新幂等键 = 服务端新轮次，语义同首次发送）。 */
+    fun retryFailedOutbox(conversationId: Uuid, item: OutboxFailedItem) {
+        outboxManager?.clearFailed(item.id)
+        appScope.launch { sendMessage(conversationId, listOf(UIMessagePart.Text(item.text)), item.answer) }
+    }
+
     fun removeQueuedMessage(conversationId: Uuid, messageId: Uuid) {
         sessionManager.get(conversationId)?.messageQueue?.remove(messageId)?.let(::cleanupQueuedAttachments)
         dispatchNextQueuedMessage(conversationId)
@@ -815,7 +830,9 @@ class ChatService(
         try {
             val groupConvId = ensureGroupConversationId(session)
             val targets = resolveGroupTargets(text, members)
-            val stream = lyfclawChatService!!.groupStream(members, targets, text, groupConvId)
+            // 幂等键 = outbox 键（与 1:1 同一登记处；群服务端在编排入口整轮去重）
+            val idemKey = outboxManager?.keyFor(session.id, userContent)
+            val stream = lyfclawChatService!!.groupStream(members, targets, text, groupConvId, idempotencyKey = idemKey)
 
             // 当前发言人节点：Speaker 事件到达时切换；其后帧都渲染到该节点
             var currentSpeakerNodeId: Uuid? = null

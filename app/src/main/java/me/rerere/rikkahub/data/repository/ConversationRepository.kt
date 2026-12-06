@@ -334,9 +334,7 @@ class ConversationRepository(
             conversationDAO.update(
                 conversationToConversationEntity(conversation)
             )
-            // 删除旧的节点，插入新的节点
-            messageNodeDAO.deleteByConversation(conversation.id.toString())
-            saveMessageNodes(conversation.id.toString(), conversation.messageNodes)
+            saveMessageNodesIncremental(conversation.id.toString(), conversation.messageNodes)
         }
         messageFtsManager.indexConversation(conversation)
     }
@@ -550,6 +548,37 @@ class ConversationRepository(
             )
         }
         messageNodeDAO.insertAll(entities)
+    }
+
+    /**
+     * 增量节点落库（2026-12-06 Top3 写放大修复）：主键是稳定的 node.id，
+     * REPLACE 幂等——只需重写**仍存在**的节点并删除**已移除**的，
+     * 不再整会话 delete+insertAll（500+ 消息会话每次 flush 全量重写 + FTS 重建）。
+     */
+    private suspend fun saveMessageNodesIncremental(conversationId: String, nodes: List<MessageNode>) {
+        val entities = nodes.mapIndexed { index, node ->
+            MessageNodeEntity(
+                id = node.id.toString(),
+                conversationId = conversationId,
+                nodeIndex = index,
+                messages = JsonInstant.encodeToString(node.messages),
+                selectIndex = node.selectIndex
+            )
+        }
+        if (entities.isEmpty()) {
+            messageNodeDAO.deleteByConversation(conversationId)
+            return
+        }
+        // 仍然会话内的：REPLACE（消息内容选区变化才真写，SQLite 幂等）
+        messageNodeDAO.insertAll(entities)
+        // 已经不在会话里的（删除/收缩分支）：按 id 清
+        val keep = entities.mapTo(HashSet()) { it.id }
+        val stale = messageNodeDAO.getNodesOfConversation(conversationId)
+            .map { it.id }
+            .filterNot { it in keep }
+        if (stale.isNotEmpty()) {
+            messageNodeDAO.deleteByIds(stale)
+        }
     }
 }
 
