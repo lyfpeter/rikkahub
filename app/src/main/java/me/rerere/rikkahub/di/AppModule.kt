@@ -96,6 +96,7 @@ val appModule = module {
             folderRepository = get(),
             lyfclawChatService = get(),
             lazyPushManager = lazy { get<LyfclawPushManager>() },
+            outboxManager = get(),
         )
     }
 

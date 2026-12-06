@@ -42,13 +42,19 @@ class MessageQueue {
     val state = mutableState.asStateFlow()
 
     @Synchronized
-    fun enqueue(parts: List<UIMessagePart>, answer: Boolean = true, reply: CompletableDeferred<String?>? = null) {
+    fun enqueue(
+        parts: List<UIMessagePart>,
+        answer: Boolean = true,
+        reply: CompletableDeferred<String?>? = null,
+        id: Uuid = Uuid.random(),
+    ) {
         if (parts.isEmptyInputMessage()) {
             reply?.complete(null)
             return
         }
         mutableState.value = state.value.copy(
             messages = state.value.messages + QueuedMessage(
+                id = id,
                 parts = parts.toList(),
                 answer = answer,
                 reply = reply,

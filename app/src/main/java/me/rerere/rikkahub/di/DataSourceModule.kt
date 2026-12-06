@@ -25,6 +25,7 @@ import me.rerere.rikkahub.data.sync.S3Sync
 import me.rerere.rikkahub.data.sync.webdav.WebDavSync
 import me.rerere.rikkahub.service.LyfclawCapabilitiesClient
 import me.rerere.rikkahub.service.LyfclawChatService
+import me.rerere.rikkahub.service.OutboxManager
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -71,6 +72,13 @@ val dataSourceModule = module {
     single {
         get<AppDatabase>().usageRecordDao()
     }
+
+    single {
+        get<AppDatabase>().outboxMessageDao()
+    }
+
+    // 持久发件箱：发送掉线/进程被杀不丢轮（openclaw 对齐 2026-12-06）
+    single { OutboxManager(get()) }
 
     single {
         MessageFtsManager(get())

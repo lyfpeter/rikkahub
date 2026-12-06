@@ -119,7 +119,16 @@ class ChatService(
     private val lyfclawChatService: LyfclawChatService? = null,
     // 后台推送管理器——通过 Koin 懒加载避免循环依赖
     private val lazyPushManager: kotlin.Lazy<LyfclawPushManager>? = null,
+    // 持久发件箱：掉线/被杀不丢轮（openclaw 对齐 2026-12-06）
+    private val outboxManager: OutboxManager? = null,
 ) {
+    init {
+        // 冷启动：把上次进程被杀时未派发的消息回灌内存队列。
+        // OutboxManager 回调走 IO 线程，sendMessage 线程安全（synchronized(session)）。
+        outboxManager?.restorePending { conversationId, parts, answer ->
+            appScope.launch { sendMessage(conversationId, parts, answer) }
+        }
+    }
     /** 一轮生成的结果 */
     private sealed interface TurnResult {
         data class Finished(val awaitingApproval: Boolean) : TurnResult
@@ -385,7 +394,12 @@ class ChatService(
         val session = sessionManager.getOrCreate(conversationId)
         synchronized(session) {
             if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-            session.messageQueue.enqueue(content, answer)
+            val queuedId = Uuid.random()
+            // 落件箱（PENDING）——离线/被杀后冷启动可恢复；
+            // 只记纯文本轮次（语音/附件轮的目标文本在此处取不到稳定序列化）
+            content.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.takeIf { it.isNotBlank() }
+                ?.let { outboxManager?.record(conversationId, queuedId, it, answer) }
+            session.messageQueue.enqueue(content, answer, id = queuedId)
             dispatchNextQueuedMessage(conversationId)
         }
     }
@@ -459,6 +473,14 @@ class ChatService(
                 if (result is TurnResult.Finished) {
                     sessionManager.launchWithSession(conversationId) { generateTitle(conversationId) }
                 }
+                // 发件箱收口：完成（含 Finished / answer=false 旁路轮）即视为已投递
+                if (result != TurnResult.Failed) {
+                    outboxManager?.markDelivered(queued.id)
+                } else {
+                    // 停为 FAILED 永不自动重放：SSE 断流后后端可能已开跑，
+                    // 自动重发会造成重复轮次——重不重发由用户决定。
+                    outboxManager?.markFailed(queued.id, context.getString(R.string.error_title_send_message))
+                }
 
                 queued.reply?.completeWith(runCatching {
                     check(result != TurnResult.Failed) { context.getString(R.string.chat_page_voice_generation_failed) }
@@ -475,6 +497,8 @@ class ChatService(
             } catch (e: Exception) {
                 queued.reply?.completeExceptionally(e)
                 e.printStackTrace()
+                // 未走完 runLyfclawTurn 的失败（初始化炸/被取消后用户重发）：同样停牌
+                outboxManager?.markFailed(queued.id, e.message ?: e::class.simpleName)
                 reportFailure(session, e, R.string.error_title_send_message)
             }
         }
@@ -1442,10 +1466,35 @@ class ChatService(
     private fun reconnectDelayMillis(attempt: Long): Long =
         minOf(30_000L, 1_000L * (1L shl attempt.toInt().coerceAtMost(5)))
 
+    /** 每个订阅流的最近修订号（session_id → rev）；跳号 ⇒ 全量回拉而非补洞。 */
+    private val lastSessionRev = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * 修订号跳号检测（语义见 [detectRevGap]）：返回 true = 本次跳号（丢帧/服务端重置）。
+     */
+    private fun noteSessionRev(sessionId: String, rev: Long): Boolean {
+        if (sessionId.isBlank()) return false
+        val lastSeen = lastSessionRev[sessionId] ?: 0L
+        val (updated, jumped) = detectRevGap(lastSeen, rev)
+        if (updated != lastSeen) lastSessionRev[sessionId] = updated
+        return jumped
+    }
+
     private suspend fun applyLyfclawPush(conversationId: Uuid, event: LyfclawSseEvent) {
         when (event) {
-            is LyfclawSseEvent.Snapshot ->
+            is LyfclawSseEvent.Snapshot -> {
+                val sid = event.sessionIdIfPresent()
+                val rev = event.revIfPresent()
+                val jumped = sid?.let { noteSessionRev(it, rev) } == true
+                if (jumped) {
+                    // 跳号：全量回拉对齐（不再信任增量合并的完整性）
+                    Log.w(TAG, "lyfclaw rev 跳号（$sid rev=$rev），触发全量回拉")
+                    runCatching { syncLyfclawBotHistory(conversationId, resolveLyfclawBotLabel()) }
+                        .onFailure { Log.w(TAG, "rev 跳号回拉失败: ${it.message}") }
+                    return
+                }
                 mergeLyfclawMessages(conversationId, snapshotAssistantCandidates(event.payload))
+            }
             is LyfclawSseEvent.NodeUpdate ->
                 mergeLyfclawMessages(conversationId, nodeAssistantCandidates(event.node))
             is LyfclawSseEvent.Meta ->

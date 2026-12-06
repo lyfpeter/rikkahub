@@ -17,6 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import me.rerere.common.http.SseEvent
 import me.rerere.common.http.sseFlow
@@ -633,8 +634,20 @@ sealed class LyfclawSseEvent {
         val isGenerating: Boolean,
         val node: JsonObject?,
     ) : LyfclawSseEvent()
-    /** 全量快照：`payload.conversation.messageNodes[]` 为当前会话的消息树。 */
-    data class Snapshot(val payload: JsonObject?) : LyfclawSseEvent()
+    /**
+     * 全量快照：`payload.conversation.messageNodes[]` 为当前会话的消息树。
+     * `payload.rev` = 服务端 `sessions.rev` 修订号（读不到/旧服务端 → 0）：
+     * 客户端据此做跳号检测——跳号即全量回拉，不逐帧补洞。
+     */
+    data class Snapshot(val payload: JsonObject?) : LyfclawSseEvent() {
+        private val conversationId: String?
+            get() = payload?.get("conversation")?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+
+        fun sessionIdIfPresent(): String? = conversationId
+
+        fun revIfPresent(): Long =
+            payload?.get("rev")?.jsonPrimitive?.longOrNull ?: 0L
+    }
     /**
      * 群聊发言人边界：其后到下一个 Speaker 之前的所有 delta/node_update 都属于该 bot。
      * 客户端据此为每位发言人开一个新的 assistant 消息节点（标注 [displayName]）。
