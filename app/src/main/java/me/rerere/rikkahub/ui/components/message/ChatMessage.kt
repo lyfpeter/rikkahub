@@ -334,7 +334,7 @@ private fun MessagePartsBlock(
                         maxOf(COLLAPSED_VISIBLE_STEPS, block.steps.size - firstPendingIndex)
                     }
                     // 折叠态动词分组摘要（2026-12-06 任务链三端对齐，与企微终态卡/
-                    // Web 折叠块同语义）：≥3 类时「跑了命令、读了文件、搜了网页」
+                    // Web 折叠块同语义）：≥2 类时「跑了命令、读了文件、搜了网页」
                     val collapsedVerbSummary = remember(block.steps) {
                         summarizeToolsByVerb(
                             block.steps.filterIsInstance<ThinkingStep.ToolStep>().map { it.tool.toolName }

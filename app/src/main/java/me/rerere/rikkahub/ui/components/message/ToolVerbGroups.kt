@@ -32,14 +32,6 @@ private val TOOL_VERB_GROUPS: Map<String, String> = mapOf(
     "tool_call" to "调了工具", "call_tool" to "调了工具",
 )
 
-/** 中文显示名 → 动词组（metadata.displayName 首段即工具显示名） */
-private val BY_DISPLAY_NAME: Map<String, String> = buildMap {
-    TOOL_VERB_GROUPS.forEach { (name, group) ->
-        put(name, group)
-        put(DISPLAY_NAMES[name] ?: name, group)
-    }
-}
-
 /** 高频显示名子表（与后端 tool_display_names 同源的高频子集） */
 private val DISPLAY_NAMES: Map<String, String> = mapOf(
     "search" to "搜索信息", "web_search" to "搜索网页", "webfetch" to "读取网页", "web_fetch" to "读取网页",
@@ -60,10 +52,18 @@ private val DISPLAY_NAMES: Map<String, String> = mapOf(
     "date_lunar" to "查询农历", "report_progress" to "汇报进度", "ask_user_question" to "向用户提问",
 )
 
+/** 中文显示名 → 动词组（metadata.displayName 首段即工具显示名） */
+private val BY_DISPLAY_NAME: Map<String, String> = buildMap {
+    TOOL_VERB_GROUPS.forEach { (name, group) ->
+        put(name, group)
+        put(DISPLAY_NAMES[name] ?: name, group)
+    }
+}
+
 /**
  * 工具名列表 → 动词分组摘要。
  *
- * 同组去重、保首次出现顺序；≤2 类返回空（调用方回落计数文案——
+ * 同组去重、保首次出现顺序；≤1 类返回空（调用方回落计数文案——
  * 与企微/Web 端同一阈值语义，三端口径一致）。未知工具忽略。
  */
 fun summarizeToolsByVerb(toolNames: List<String>): String {
@@ -74,6 +74,6 @@ fun summarizeToolsByVerb(toolNames: List<String>): String {
         val group = BY_DISPLAY_NAME[name] ?: continue
         if (group !in groups) groups.add(group)
     }
-    if (groups.size <= 2) return ""
+    if (groups.size <= 1) return ""
     return groups.take(6).joinToString("、")
 }
