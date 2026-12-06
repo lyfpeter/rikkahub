@@ -43,6 +43,8 @@ data class LyfclawChatRequest(
     val text: String,
     val conversation_id: String? = null,
     val web_search: Boolean = false,
+    // 幂等键（2026-12-06 P2）：outbox 重发带原 key，服务端同键去重/回放 done
+    val idempotency_key: String? = null,
 )
 
 @Serializable
@@ -399,6 +401,7 @@ class LyfclawChatService(
         botLabel: String,
         text: String,
         conversationId: String? = null,
+        idempotencyKey: String? = null,
     ): Flow<LyfclawSseEvent> = flow {
         val settings = settingsStore.settingsFlow.value
         val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
@@ -406,7 +409,7 @@ class LyfclawChatService(
 
         val requestBody = json.encodeToString(
             LyfclawChatRequest.serializer(),
-            LyfclawChatRequest(botLabel, text, conversationId),
+            LyfclawChatRequest(botLabel, text, conversationId, idempotency_key = idempotencyKey),
         ).toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()
@@ -634,6 +637,13 @@ class LyfclawChatService(
                     LyfclawSseEvent.NodeUpdate(nodeId, isGenerating, obj["node"]?.jsonObject)
                 }
                 "snapshot" -> LyfclawSseEvent.Snapshot(obj)
+                "session_updated" -> {
+                    // 会话级增量信号（服务端 P2 增量化）：只带 rev（几十字节）。
+                    // rev 连续 → 无动作；跳号 → 客户端拉全量（detectRevGap 判定）
+                    val rev = obj["rev"]?.jsonPrimitive?.longOrNull ?: 0L
+                    val sid = obj["session_id"]?.jsonPrimitive?.contentOrNull ?: ""
+                    LyfclawSseEvent.SessionUpdated(sid, rev)
+                }
                 "speaker" -> LyfclawSseEvent.Speaker(
                     botLabel = obj["bot_label"]?.jsonPrimitive?.contentOrNull ?: return null,
                     displayName = obj["display_name"]?.jsonPrimitive?.contentOrNull ?: "",
@@ -712,6 +722,13 @@ sealed class LyfclawSseEvent {
         val riskLevel: String
             get() = approval["risk_level"]?.jsonPrimitive?.contentOrNull ?: "high"
     }
+
+    /**
+     * 会话级增量信号（服务端 `session_updated_event`）：只带 rev，不带消息树。
+     * 连续 → 零动作（省去旧版「每个信号重算全量快照」的 O(消息树) 开销）；
+     * 跳号（差 ≥2 / 回退）→ 拉全量快照对齐（[ChatService.applyRemoteUpdate]）。
+     */
+    data class SessionUpdated(val sessionId: String, val rev: Long) : LyfclawSseEvent()
 
     /**
      * 群聊发言人边界：其后到下一个 Speaker 之前的所有 delta/node_update 都属于该 bot。

@@ -30,6 +30,19 @@ class OutboxManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * 查会话+内容对应的当前 PENDING 幂等键（发送时带上，服务端同键去重）。
+     * 找不到（已派发完成/无文本）→ null（本轮不去重）。内存查询即可：
+     * 键的存活期与派发窗口重合，成功派发后行已删除，同文本再来就是新轮次。
+     */
+    suspend fun keyFor(conversationId: Uuid, parts: List<UIMessagePart>): String? {
+        val text = parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
+        if (text.isBlank()) return null
+        return runCatching {
+            dao.listPending().firstOrNull { it.conversationId == conversationId.toString() && it.text == text }?.id
+        }.getOrNull()
+    }
+
     /** 入队即落库（PENDING）。answer=false 的旁路消息同样记录，恢复时保持旁路。 */
     fun record(conversationId: Uuid, id: Uuid, text: String, answer: Boolean) {
         scope.launch {

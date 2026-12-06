@@ -709,7 +709,9 @@ class ChatService(
                 )
             }
 
-            val flow = lyfclawChatService!!.sendMessage(botLabel, text, convId)
+            // 幂等键 = outbox 幂等键（同键穿透服务端去重；无 outbox 行的旁路轮不带）
+            val idemKey = outboxManager?.keyFor(session.id, userContent)
+            val flow = lyfclawChatService!!.sendMessage(botLabel, text, convId, idempotencyKey = idemKey)
             val accumulatedText = StringBuilder()
             // node_update 是渲染的权威来源（含 reasoning/tool/text parts）。收到过它之后
             // 就不再拿 delta 拼正文，避免两条路径叠加重复。
@@ -783,6 +785,7 @@ class ChatService(
                     is LyfclawSseEvent.Approval -> {
                         // 发送流内不下发审批事件（走订阅流通道），防御兼容
                     }
+                    is LyfclawSseEvent.SessionUpdated -> Unit
                 }
             }
             // lyfclaw 后端不跑本地工具审批，这一轮到此结束
@@ -900,6 +903,7 @@ class ChatService(
                     is LyfclawSseEvent.Cancelled -> Unit
                     is LyfclawSseEvent.Snapshot -> Unit
                     is LyfclawSseEvent.Approval -> Unit
+                    is LyfclawSseEvent.SessionUpdated -> Unit
                 }
             }
             session.flush()
@@ -1534,9 +1538,31 @@ class ChatService(
                 }
             is LyfclawSseEvent.Approval ->
                 applyRemoteApprovalEvent(conversationId, event)
+            is LyfclawSseEvent.SessionUpdated ->
+                applyRemoteUpdate(conversationId, event)
             else -> Unit
         }
     }
+
+    /**
+     * 会话级增量信号消费（服务端 P2 增量化）：
+     * - rev 连续（或 0/首见）→ 零动作（增量帧的目的就是省掉每信号的全量重算）；
+     * - 跳号 ≥2 / 回退 → 拉全量快照合并（与 [detectRevGap] 同一判定，兜住
+     *   「增量化后不再有 None 全量信号」的恢复路径）。
+     */
+    private suspend fun applyRemoteUpdate(conversationId: Uuid, event: LyfclawSseEvent.SessionUpdated) {
+        val sid = event.sessionId.takeIf { it.isNotBlank() } ?: return
+        val jumped = noteSessionRev(sid, event.rev)
+        if (!jumped) return
+        Log.w(TAG, "lyfclaw session_updated 跳号（$sid rev=${event.rev}），拉全量快照对齐")
+        runCatching {
+            val payload = loadLyfclawSnapshot(sid)
+            if (payload != null) {
+                mergeLyfclawMessages(conversationId, snapshotAssistantCandidates(payload))
+            }
+        }.onFailure { Log.w(TAG, "session_updated 跳号对齐失败: ${it.message}") }
+    }
+
 
     /**
      * 服务端审批事件落地（订阅流桥）：
