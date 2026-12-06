@@ -1864,4 +1864,8 @@
   <string name="lyfclaw_offline_banner">Offline — messages will be sent when back online</string>
   <string name="lyfclaw_group_manage_title">Group Members</string>
   <string name="lyfclaw_group_manage_hint">First member is the group host. Empty selection is not allowed.</string>
+  <string name="lyfclaw_branch_title">Server Branches</string>
+  <string name="lyfclaw_branch_hint">Switch the active branch of this server session; messages afterwards follow the new chain.</string>
+  <string name="lyfclaw_branch_none">No branches on the server session (or the session is not bound yet).</string>
+  <string name="lyfclaw_branch_switch_failed">Branch switch failed</string>
 </resources>

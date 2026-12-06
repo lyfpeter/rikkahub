@@ -1844,6 +1844,10 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="lyfclaw_plugins_empty_hint">该 Bot 暂无可用插件。</string>
   <string name="lyfclaw_plugins_overridden">已为该 Bot 覆盖</string>
   <string name="lyfclaw_plugins_overridden_tag">已覆盖</string>
+  <string name="lyfclaw_branch_title">服务端分支</string>
+  <string name="lyfclaw_branch_hint">切换该服务端会话的活跃分支，之后的对话沿新链进行。</string>
+  <string name="lyfclaw_branch_none">服务端会话暂无分支（或会话尚未绑定）。</string>
+  <string name="lyfclaw_branch_switch_failed">分支切换失败</string>
   <string name="stats_page_plan_title">套餐与配额</string>
   <string name="stats_page_plan_monthly_tokens">月度 Token</string>
   <string name="stats_page_plan_monthly_cost">月度成本</string>

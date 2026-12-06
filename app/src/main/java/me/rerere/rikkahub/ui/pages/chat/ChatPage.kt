@@ -28,6 +28,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PermanentNavigationDrawer
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -71,6 +72,7 @@ import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
+import me.rerere.hugeicons.stroke.GitBranch
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
 import me.rerere.hugeicons.stroke.Menu03
 import me.rerere.hugeicons.stroke.MessageAdd01
@@ -84,6 +86,7 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.voice.VoicePlaybackController
 import me.rerere.rikkahub.service.ChatError
 import me.rerere.rikkahub.service.LyfclawBot
+import me.rerere.rikkahub.service.LyfclawBranch
 import me.rerere.rikkahub.service.LyfclawChatService
 import me.rerere.rikkahub.ui.components.ai.ChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.ai.ChatInput
@@ -359,7 +362,13 @@ private fun ChatPageContent(
                     },
                     onUpdateGroupMembers = {
                         vm.updateGroupMembers(it)
-                    }
+                    },
+                    onFetchLyfclawBranches = {
+                        vm.listLyfclawBranches()
+                    },
+                    onSwitchLyfclawBranch = { branchId, onResult ->
+                        vm.switchLyfclawBranch(branchId, onResult)
+                    },
                 )
             },
             bottomBar = {
@@ -391,7 +400,7 @@ private fun ChatPageContent(
                                 messageId = inputState.editingMessage!!,
                             )
                         } else {
-                            vm.handleMessageSend(inputState.getContents())
+                            vm.handleMessageSend(expandLyfclawMentions(inputState))
                             scope.launch {
                                 delay(100.milliseconds)
                                 chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
@@ -406,7 +415,7 @@ private fun ChatPageContent(
                                 messageId = inputState.editingMessage!!,
                             )
                         } else {
-                            vm.handleMessageSend(content = inputState.getContents(), answer = false)
+                            vm.handleMessageSend(content = expandLyfclawMentions(inputState), answer = false)
                             scope.launch {
                                 chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
                             }
@@ -574,6 +583,8 @@ private fun TopBar(
     onNewChat: () -> Unit,
     onUpdateTitle: (String) -> Unit,
     onUpdateGroupMembers: (List<String>) -> Unit = {},
+    onFetchLyfclawBranches: suspend () -> List<LyfclawBranch> = { emptyList() },
+    onSwitchLyfclawBranch: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -659,6 +670,23 @@ private fun TopBar(
                         onUpdateGroupMembers(labels)
                         showGroupManager = false
                     },
+                )
+            }
+
+            // 服务端分支切换（2026-12-07 Top2）：仅 lyfclaw 直聊（群会话无服务端分支链）
+            var showBranches by remember { mutableStateOf(false) }
+            if (settings.isLyfclawEnabled && groupMembers.isEmpty()) {
+                IconButton(
+                    onClick = { showBranches = true }
+                ) {
+                    Icon(HugeIcons.GitBranch, "Server Branches")
+                }
+            }
+            if (showBranches) {
+                BranchSwitcherSheet(
+                    fetchBranches = onFetchLyfclawBranches,
+                    onDismiss = { showBranches = false },
+                    onSwitch = onSwitchLyfclawBranch,
                 )
             }
 
@@ -780,6 +808,121 @@ private fun GroupMemberManagerSheet(
                     enabled = selected.isNotEmpty(),
                 ) { Text(stringResource(me.rerere.rikkahub.R.string.send)) }
             }
+        }
+    }
+}
+
+/**
+ * 服务端分支列表 + 切换（2026-12-07 Top2，客户端分支 UI）。
+ *
+ * - 拉不到分支（无会话键 / 旧库 / 网络失败）或只有一条 → 显示空态并提示，
+ *   不假装能切换；
+ * - 分支名沿用服务端口径：`main` / `edit_<msg_id>_<unix秒>`（编辑重发生成）；
+ * - 切换成功 → 调用方已在 ChatService 内触发全量回拉，本地窗口随即对齐新链。
+ */
+@Composable
+private fun BranchSwitcherSheet(
+    fetchBranches: suspend () -> List<LyfclawBranch>,
+    onDismiss: () -> Unit,
+    onSwitch: (String, (Boolean) -> Unit) -> Unit,
+) {
+    val toaster = LocalToaster.current
+    val switchingFailText = stringResource(R.string.lyfclaw_branch_switch_failed)
+    val loadedEmptyText = stringResource(R.string.lyfclaw_branch_none)
+    // sheet 每次打开都是新组合：拉一次即可（会话键未落库 / 拉取失败 → 空表空态）。
+    val branchesState = androidx.compose.runtime.produceState(initialValue = emptyList<LyfclawBranch>()) {
+        value = runCatching { fetchBranches() }.getOrElse { emptyList() }
+    }
+    val branches = branchesState.value
+    var switching by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                stringResource(R.string.lyfclaw_branch_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.lyfclaw_branch_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (branches.isEmpty()) {
+                Text(
+                    loadedEmptyText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(branches) { branch ->
+                        val busy = switching == branch.branchId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !branch.active && !busy) {
+                                    switching = branch.branchId
+                                    onSwitch(branch.branchId) { ok ->
+                                        switching = null
+                                        if (!ok) toaster.show(switchingFailText, type = ToastType.Error)
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = branch.active,
+                                onClick = null,
+                                enabled = !busy,
+                            )
+                            Column(modifier = Modifier.padding(start = 8.dp)) {
+                                Text(
+                                    branch.branchId,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                if (branch.parentBranchId.isNotBlank()) {
+                                    Text(
+                                        "← ${branch.parentBranchId}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 发送前展开 lyfclaw `@` 文件提及（2026-12-07 Top4）：
+ * 把「菜单选过的」`@rel` token 换成绝对路径（agent 可直接读）。
+ * 非 lyfclaw / 无选中引用时原样返回（零回归）。
+ */
+private fun expandLyfclawMentions(
+    inputState: me.rerere.rikkahub.ui.hooks.ChatInputState,
+): List<UIMessagePart> {
+    val parts = inputState.getContents()
+    val refs = inputState.lyfclawMentionRefs
+    if (refs.isEmpty()) return parts
+    return parts.map { part ->
+        if (part is UIMessagePart.Text) {
+            part.copy(text = me.rerere.rikkahub.service.expandMentions(part.text, refs))
+        } else {
+            part
         }
     }
 }

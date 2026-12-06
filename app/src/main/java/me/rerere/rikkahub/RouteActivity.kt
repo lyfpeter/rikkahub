@@ -104,6 +104,7 @@ import me.rerere.rikkahub.ui.pages.webview.WebViewPage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawLoginPage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawRegisterPage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawAccountPage
+import me.rerere.rikkahub.ui.pages.auth.LyfclawWorkspacePage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawForgotPasswordPage
 import me.rerere.rikkahub.ui.theme.RikkahubTheme
 import me.rerere.rikkahub.utils.CrashHandler
@@ -517,6 +518,12 @@ class RouteActivity : ComponentActivity() {
                                     },
                                 )
                             }
+
+                            entry<Screen.LyfclawWorkspace> {
+                                LyfclawWorkspacePage(
+                                    onBack = { backStack.removeLastOrNull() },
+                                )
+                            }
                         }
                     )
                     if (BuildConfig.DEBUG) {
@@ -671,6 +678,10 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object LyfclawAccount : Screen
+
+    /** 会话工作区只读浏览（2026-12-07 Top5 之 ⑤）：当前 bot 的工作区文件树 → 文本预览。 */
+    @Serializable
+    data object LyfclawWorkspace : Screen
 
     @Serializable
     data class SkillDetail(val skillName: String) : Screen

@@ -4,15 +4,24 @@ import android.net.Uri
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.service.LyfclawMentionRef
 import kotlin.uuid.Uuid
 
 class ChatInputState {
     val textContent = TextFieldState()
     var messageContent by mutableStateOf(listOf<UIMessagePart>())
     var editingMessage by mutableStateOf<Uuid?>(null)
+
+    /**
+     * lyfclaw `@` 文件提及以上选中的引用（2026-12-07 Top4）。
+     * 发送链据此把 `@rel` 展开成绝对路径；清空输入时一并清掉。
+     */
+    var lyfclawMentionRefs = mutableStateListOf<LyfclawMentionRef>()
+        private set
 
     /** 编辑中的消息允许改思考内容时不为 null，见 [setContents] */
     var editingReasoning by mutableStateOf<TextFieldState?>(null)
@@ -27,6 +36,7 @@ class ChatInputState {
         editingReasoning = null
         editingParts = null
         editingAttachmentUrls = emptySet()
+        lyfclawMentionRefs.clear()
     }
 
     fun isEditing() = editingMessage != null

@@ -44,6 +44,7 @@ import me.rerere.hugeicons.stroke.Alert01
 import me.rerere.hugeicons.stroke.Book03
 import me.rerere.hugeicons.stroke.Clapping01
 import me.rerere.hugeicons.stroke.Database02
+import me.rerere.hugeicons.stroke.Folder01
 import me.rerere.hugeicons.stroke.GlobalSearch
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.ImageUpload
@@ -244,6 +245,21 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             Text(if (loggedIn) settings.lyfclawUsername.ifBlank { "lyfclaw" } else "登录 lyfclaw")
                         },
                     )
+                    // 工作区只读浏览（2026-12-07 Top5 之 ⑤）：登录后可用
+                    if (loggedIn) {
+                        item(
+                            onClick = { navController.navigate(Screen.LyfclawWorkspace) },
+                            leadingContent = {
+                                CardGroupIcon(
+                                    HugeIcons.Folder01,
+                                    containerColor = containerColor,
+                                    contentColor = contentColor,
+                                )
+                            },
+                            headlineContent = { Text("工作区") },
+                            supportingContent = { Text("浏览当前 bot 的会话工作区文件") },
+                        )
+                    }
                 }
                 if (showServerDialog) {
                     LyfclawServerDialog(

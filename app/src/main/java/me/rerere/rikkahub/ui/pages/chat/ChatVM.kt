@@ -360,6 +360,20 @@ class ChatVM(
         }
     }
 
+    /**
+     * 服务端分支切换（2026-12-07 Top2）：切完在 [ChatService.switchLyfclawBranch] 内
+     * 全量回拉本地窗口；失败（网络 / 分支不存在 409）由调用方 toast。
+     */
+    fun switchLyfclawBranch(branchId: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            onResult(chatService.switchLyfclawBranch(_conversationId, branchId))
+        }
+    }
+
+    /** 服务端分支列表（Top2 分支 UI 数据源）；拉不了 / 单分支 → 空表（UI 隐藏入口语义）。 */
+    suspend fun listLyfclawBranches(): List<me.rerere.rikkahub.service.LyfclawBranch> =
+        chatService.listLyfclawBranches(_conversationId)
+
     fun updateWorkspaceCwd(workspaceCwd: String?) {
         viewModelScope.launch {
             chatService.updateWorkspaceCwd(_conversationId, workspaceCwd)

@@ -1254,6 +1254,50 @@ class ChatService(
     }
 
     /**
+     * 切换服务端会话活跃分支（客户端分支 UI，2026-12-07 Top2）。
+     *
+     * 切换成功后服务端 bump `rev`，常驻订阅流（[subscribeLyfclawPush]）会因 rev 跳号
+     * 自动触发全量回拉；这里再显式回拉一次兜底（订阅断线 / rev 未过闸时依然生效）。
+     * 分支数据源（列表 + 当前活跃）见 [listLyfclawBranches]。
+     */
+    suspend fun switchLyfclawBranch(conversationId: Uuid, branchId: String): Boolean {
+        val svc = lyfclawChatService ?: return false
+        val sessionId = runCatching {
+            withLoadedSession(conversationId, createIfMissing = false) {
+                it.state.value.config?.lyfclawSessionId
+            }
+        }.getOrNull() ?: return false
+        if (sessionId.isNullOrBlank()) return false
+        runCatching { svc.switchBranch(sessionId, branchId) }
+            .onFailure { e -> Log.w(TAG, "switchLyfclawBranch failed: ${e.message}") }
+            .getOrElse { return false }
+        // 全量回拉：本地窗口立即对齐新分支链（不等订阅流跳号）
+        runCatching { syncLyfclawBotHistory(conversationId, resolveLyfclawBotLabel()) }
+            .onFailure { Log.w(TAG, "switchLyfclawBranch 回拉失败: ${it.message}") }
+        return true
+    }
+
+    /**
+     * 服务端会话分支列表（客户端分支 UI 数据源）。
+     *
+     * ⚠ 口径：返回的是**服务端当前活跃会话**（`lyfclawSessionId`）的分支；本地窗口合并
+     * 多个会话历史时不代表全部。空表 / 拉取失败 → 空表（UI 按单分支隐藏入口）。
+     */
+    suspend fun listLyfclawBranches(conversationId: Uuid): List<LyfclawBranch> {
+        val svc = lyfclawChatService ?: return emptyList()
+        val sessionId = runCatching {
+            withLoadedSession(conversationId, createIfMissing = false) {
+                it.state.value.config?.lyfclawSessionId
+            }
+        }.getOrNull() ?: return emptyList()
+        if (sessionId.isNullOrBlank()) return emptyList()
+        return runCatching { svc.listBranches(sessionId) }.getOrElse { e ->
+            Log.w(TAG, "listLyfclawBranches failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /**
      * 解析当前配置 bot 的运行时 bot_id：先按 label 向后端要（label→id 的唯一可信映射，
      * 避免多 bot 时从别处会话里猜到错误 id），后端不可达 / 没给 bot_id 时再退回本对话已存的
      * scoped 会话键（`bot:<botId>:conv:<cid>`）。

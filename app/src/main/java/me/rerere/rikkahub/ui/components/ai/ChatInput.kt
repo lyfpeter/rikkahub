@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -465,6 +466,10 @@ private fun TextInputRow(
 
     var isEditingReasoning by remember { mutableStateOf(false) }
 
+    // lyfclaw 直聊：`@` 工作区文件提及（2026-12-07 Top4）。
+    // 已选 refs 存在 ChatInputState（发送链要用它展开）。
+    val mentionRefs = state.lyfclawMentionRefs
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -492,6 +497,10 @@ private fun TextInputRow(
                     }
                 }
             }
+        }
+        // 直聊（非群）：`@` 文件建议条（群会话的 @ 语义是定向成员，不混用）
+        if (groupMembers.isEmpty() && settings.isLyfclawEnabled) {
+            LyfclawFileMentionBar(state = state, mentionRefs = mentionRefs)
         }
         if (state.isEditing()) {
             Surface(
@@ -802,6 +811,81 @@ private fun FailedOutboxBanner(
                         contentPadding = PaddingValues(horizontal = 8.dp),
                     ) { Text(stringResource(R.string.lyfclaw_outbox_dismiss)) }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * lyfclaw 直聊的 `@` 工作区文件提及条（2026-12-07 Top4）。
+ *
+ * 输入态：**文本以 `@query` 结尾**（光标在末尾的简化判定——移动端输入基本追尾；
+ * `@` 前必须是行首/空白，`@` 与结尾之间无空白，与 web 端 `mentionQuery` 同判定）。
+ * 选中后把尾部 token 替换为 `@<rel>`（refs 记进 [ChatInputState.lyfclawMentionRefs]，
+ * 发送链 `expandMentions` 只展开「选过的」）。
+ */
+@Composable
+private fun LyfclawFileMentionBar(
+    state: ChatInputState,
+    mentionRefs: SnapshotStateList<me.rerere.rikkahub.service.LyfclawMentionRef>,
+) {
+    val lyfclawChatService: me.rerere.rikkahub.service.LyfclawChatService = koinInject()
+    val settings = LocalSettings.current
+    val text = state.textContent.text.toString()
+    val query = me.rerere.rikkahub.service.mentionQuery(text, text.length)
+
+    val suggestions by androidx.compose.runtime.produceState(
+        initialValue = emptyList<me.rerere.rikkahub.service.LyfclawChatService.LyfclawWorkspaceFile>(),
+        key1 = query,
+    ) {
+        if (query == null) {
+            value = emptyList()
+            return@produceState
+        }
+        val botLabel = settings.lyfclawBotLabel
+        if (botLabel.isBlank()) {
+            value = emptyList()
+            return@produceState
+        }
+        value = runCatching {
+            lyfclawChatService.listWorkspaceFiles(botLabel, q = query.removePrefix("@"))
+        }.getOrDefault(emptyList())
+    }
+
+    if (query == null || suggestions.isEmpty()) return
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        suggestions.take(8).forEach { file ->
+            Surface(
+                onClick = {
+                    val ref = me.rerere.rikkahub.service.LyfclawMentionRef(
+                        rel = file.rel, path = file.path
+                    )
+                    val (next, _) = me.rerere.rikkahub.service.applyMention(
+                        text, text.length, ref
+                    )
+                    state.textContent.edit {
+                        replace(0, length, next)
+                        placeCursorBeforeCharAt(next.length)
+                    }
+                    // 同 rel 不重复记（重选只是改了位置）；token 被删后 refs 残留
+                    // 无害（expandMentions 对不存在的 token 原样保留）。
+                    if (mentionRefs.none { it.rel == file.rel }) mentionRefs.add(ref)
+                },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Text(
+                    text = "@${file.rel}",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
             }
         }
     }

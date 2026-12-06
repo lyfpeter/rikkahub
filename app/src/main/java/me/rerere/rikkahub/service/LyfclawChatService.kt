@@ -13,6 +13,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -90,6 +91,22 @@ data class LyfclawSessionSummary(
 data class LyfclawSessionsResponse(
     val sessions: List<LyfclawSessionSummary> = emptyList(),
     val total: Int = 0,
+)
+
+/** 服务端会话分支（`GET /api/tenant/sessions/{id}/branches` 列表项，客户端分支 UI）。 */
+@Serializable
+data class LyfclawBranch(
+    @SerialName("branch_id") val branchId: String,
+    @SerialName("parent_branch_id") val parentBranchId: String = "",
+    @SerialName("leaf_msg_id") val leafMsgId: Int = 0,
+    @SerialName("created_at") val createdAt: Double = 0.0,
+    val active: Boolean = false,
+)
+
+@Serializable
+data class LyfclawBranchesResponse(
+    val ok: Boolean = false,
+    val branches: List<LyfclawBranch> = emptyList(),
 )
 
 /** 用户可选的一个 agent 运行时（后端白名单项）。id = AGENT_RUNTIME 取值。 */
@@ -252,6 +269,249 @@ class LyfclawChatService(
                 throw Exception("List sessions failed: ${resp.code} $body")
             }
             json.decodeFromString(LyfclawSessionsResponse.serializer(), body).sessions
+        }
+    }
+
+    /**
+     * 服务端会话分支列表（`GET /api/tenant/sessions/{session_id}/branches`）。
+     *
+     * 每条含 `branch_id / parent_branch_id / leaf_msg_id / created_at / active`；
+     * 会话不存在 / 旧库无分支 → 空表（调用方按单分支处理，入口自动隐藏）。
+     */
+    suspend fun listBranches(sessionId: String): List<LyfclawBranch> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/sessions/$encoded/branches")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw Exception("List branches failed: ${resp.code} $body")
+            }
+            json.decodeFromString(LyfclawBranchesResponse.serializer(), body).branches
+        }
+    }
+
+    /**
+     * 切换服务端会话活跃分支（`POST /api/tenant/sessions/{session_id}/branch/switch`）。
+     *
+     * 成功后服务端 bump rev，常驻订阅流会因 rev 跳号自动全量回拉——本方法返回
+     * 即认为切换已受理；分支不存在等业务失败走 409 抛异常（与后端约定一致）。
+     */
+    suspend fun switchBranch(sessionId: String, branchId: String) = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val payload = buildJsonObject {
+            put("branch_id", branchId)
+        }.toString()
+        val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/sessions/$encoded/branch/switch")
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("Switch branch failed: ${resp.code} $body")
+        }
+    }
+
+    /** 工作区可 `@` 引用的文件条目（`GET /api/tenant/chat/direct/files`）。 */
+    @Serializable
+    data class LyfclawWorkspaceFile(
+        val rel: String,
+        val name: String = "",
+        val size: Long = 0,
+        val mtime: Double = 0.0,
+        val dir: String = "",
+        val path: String = "",
+    )
+
+    /**
+     * 该 bot 工作区里可供 `@` 引用的文件（归属门在后端）：`q` 为 `@` 后的过滤词。
+     * 与 web 端同一契约——插入 `@<rel>`，发送前展开为绝对路径 `path`。
+     */
+    suspend fun listWorkspaceFiles(
+        botLabel: String,
+        q: String = "",
+        limit: Int = 30,
+    ): List<LyfclawWorkspaceFile> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
+        val encodedQ = java.net.URLEncoder.encode(q, "UTF-8")
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/chat/direct/files?bot_label=$encodedBot&q=$encodedQ&limit=$limit")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("List workspace files failed: ${resp.code} $body")
+            val arr = json.parseToJsonElement(body).jsonObject["files"] as? JsonArray
+            arr?.mapNotNull { el ->
+                runCatching {
+                    json.decodeFromString(LyfclawWorkspaceFile.serializer(), el.toString())
+                }.getOrNull()
+            } ?: emptyList()
+        }
+    }
+
+    /**
+     * 读工作区内一个文本文件用于预览（`GET /api/tenant/files/content`）。
+     * 二进制文件后端只回元信息 + reason（不回内容）；`limit`>0 时截断到该字节数。
+     */
+    suspend fun readWorkspaceFile(
+        botLabel: String,
+        path: String,
+        limit: Int = 64_000,
+    ): String = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
+        val encodedPath = java.net.URLEncoder.encode(path, "UTF-8")
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/files/content?bot_label=$encodedBot&path=$encodedPath&limit=$limit")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("Read file failed: ${resp.code} $body")
+            // 与 web 同契约：能预览回 {content, truncated}；二进制回 {content:"", reason}
+            val obj = json.parseToJsonElement(body).jsonObject
+            buildString {
+                obj["content"]?.jsonPrimitive?.contentOrNull?.let { append(it) }
+                obj["truncated"]?.jsonPrimitive?.takeIf { it.jsonPrimitive.booleanOrNull == true }
+                    ?.let { append("\n…(已截断)") }
+                obj["reason"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?.let { append("\n[$it]") }
+            }
+        }
+    }
+
+    /** 工作区目录树条目（`GET /api/tenant/files/tree`）。 */
+    @Serializable
+    data class LyfclawTreeEntry(
+        val name: String,
+        val rel: String,
+        val type: String = "file",
+        val size: Long = 0,
+        val mtime: Double = 0.0,
+        val hidden: Boolean = false,
+        val noise: Boolean = false,
+    )
+
+    /**
+     * 列工作区某目录的内容（只读浏览，2026-12-07 Top5 之 ⑤）。
+     * `path` 为空 = 根；目录在前；符号链接与越界条目后端已剔除。
+     */
+    suspend fun listWorkspaceTree(
+        botLabel: String,
+        path: String = "",
+        depth: Int = 1,
+    ): List<LyfclawTreeEntry> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
+        val encodedPath = java.net.URLEncoder.encode(path, "UTF-8")
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/files/tree?bot_label=$encodedBot&path=$encodedPath&depth=$depth")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("List tree failed: ${resp.code} $body")
+            val arr = json.parseToJsonElement(body).jsonObject["entries"] as? JsonArray
+            arr?.mapNotNull { el ->
+                runCatching {
+                    json.decodeFromString(LyfclawTreeEntry.serializer(), el.toString())
+                }.getOrNull()
+            } ?: emptyList()
+        }
+    }
+
+    /** 服务端一个活跃登录会话（设备管理页数据源）。 */
+    @Serializable
+    data class LyfclawDeviceSession(
+        val sid: String,
+        @SerialName("device_id") val deviceId: String = "",
+        @SerialName("client_type") val clientType: String = "",
+        @SerialName("client_version") val clientVersion: String = "",
+        @SerialName("user_agent") val userAgent: String = "",
+        @SerialName("last_ip") val lastIp: String = "",
+        @SerialName("created_at") val createdAt: Double = 0.0,
+        @SerialName("last_seen_at") val lastSeenAt: Double = 0.0,
+        val current: Boolean = false,
+    )
+
+    /**
+     * 活跃登录会话列表（`GET /api/tenant/devices`，多端活跃提示 / 设备互踢数据源）。
+     * `current=true` 是本设备会话；其余即「还有哪些设备登着」。
+     */
+    suspend fun listDeviceSessions(): List<LyfclawDeviceSession> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/devices")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("List devices failed: ${resp.code} $body")
+            val arr = json.parseToJsonElement(body).jsonObject["devices"] as? JsonArray
+            arr?.mapNotNull { el ->
+                runCatching {
+                    json.decodeFromString(LyfclawDeviceSession.serializer(), el.toString())
+                }.getOrNull()
+            } ?: emptyList()
+        }
+    }
+
+    /**
+     * 撤销另一台设备的登录会话（`DELETE /api/tenant/devices/{sid}`，设备互踢）；
+     * 撤自己返回 409（要走正常登出）。
+     */
+    suspend fun revokeDeviceSession(sid: String) = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/devices/$sid")
+            .delete()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                val body = resp.body?.string().orEmpty()
+                throw Exception("Revoke device failed: ${resp.code} $body")
+            }
         }
     }
 
