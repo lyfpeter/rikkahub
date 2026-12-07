@@ -4,12 +4,15 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -71,6 +74,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.AiChat02
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.GitBranch
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
@@ -635,24 +639,55 @@ private fun TopBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (chatModel != null && provider != null) {
-                        Text(
-                            text = if (settings.isLyfclawEnabled) {
-                                "${chatModel.displayName} (${provider.name})"
-                            } else {
-                                "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${chatModel.displayName} (${provider.name})"
-                            },
-                            overflow = TextOverflow.Ellipsis,
-                            maxLines = 1,
-                            color = LocalContentColor.current.copy(0.65f),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.sp,
+                        // lyfclaw 模式：模型行可点（三轮对比 P1 模型热切换）
+                        var showModelPicker by remember { mutableStateOf(false) }
+                        val modelLine = if (settings.isLyfclawEnabled) {
+                            "${chatModel.displayName} (${provider.name})"
+                        } else {
+                            "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${chatModel.displayName} (${provider.name})"
+                        }
+                        if (settings.isLyfclawEnabled && groupMembers.isEmpty()) {
+                            Text(
+                                text = "$modelLine ⌄",
+                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 1,
+                                color = LocalContentColor.current.copy(0.65f),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                modifier = Modifier.clickable(
+                                    indication = null, interactionSource = remember { MutableInteractionSource() },
+                                ) { showModelPicker = true },
                             )
-                        )
+                            if (showModelPicker) {
+                                LyfclawModelPickerSheet(
+                                    current = chatModel.modelId,
+                                    onDismiss = { showModelPicker = false },
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = modelLine,
+                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 1,
+                                color = LocalContentColor.current.copy(0.65f),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                            )
+                        }
                     }
                 }
             }
         },
         actions = {
+            // 子 Agent 运行进度（2026-12-07 三轮对比 P2）：lyfclaw 模式入口
+            var showSubagents by remember { mutableStateOf(false) }
+            if (settings.isLyfclawEnabled) {
+                IconButton(onClick = { showSubagents = true }) {
+                    Icon(HugeIcons.AiChat02, "Subagent runs")
+                }
+            }
+            if (showSubagents) {
+                SubagentRunsSheet(onDismiss = { showSubagents = false })
+            }
+
             // 群成员管理（2026-12-07 遗留 #3）：群会话顶栏入口
             var showGroupManager by remember { mutableStateOf(false) }
             if (groupMembers.isNotEmpty() || settings.isLyfclawEnabled) {
@@ -923,6 +958,193 @@ private fun expandLyfclawMentions(
             part.copy(text = me.rerere.rikkahub.service.expandMentions(part.text, refs))
         } else {
             part
+        }
+    }
+}
+
+/**
+ * lyfclaw 模型热切换（2026-12-07 三轮对比 P1）：候选来自 `GET /api/tenant/models`
+ * （已选租户时有效；未选租户 / 403 → 空候选提示）。切换调 `POST /chat/direct/model`
+ * 写租户覆盖层；失败（env 钉住 409 / 候选越界 400）toast 原因。
+ */
+@Composable
+private fun LyfclawModelPickerSheet(
+    current: String,
+    onDismiss: () -> Unit,
+) {
+    val lyfclawChatService: LyfclawChatService = koinInject()
+    val settingsStore: me.rerere.rikkahub.data.datastore.SettingsStore = koinInject()
+    val botLabel = settingsStore.settingsFlow.value.lyfclawBotLabel
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+
+    val entriesState = androidx.compose.runtime.produceState(
+        initialValue = null as List<me.rerere.rikkahub.service.LyfclawChatService.LyfclawModelEntry>?,
+    ) {
+        value = runCatching { lyfclawChatService.listModels() }.getOrNull()
+    }
+    val entries = entriesState.value
+    var switching by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text("切换模型", style = MaterialTheme.typography.titleMedium)
+            when {
+                entries == null -> CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(vertical = 16.dp)
+                        .size(24.dp),
+                )
+                entries!!.isEmpty() -> Text(
+                    "无法获取模型目录（未选择租户或服务不可用）",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp),
+                )
+                else -> LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(entries!!) { entry ->
+                        val selected = entry.name == current || entry.id == current
+                        val busy = switching == entry.name
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !selected && !busy) {
+                                    switching = entry.name
+                                    scope.launch {
+                                        runCatching {
+                                            lyfclawChatService.switchModel(botLabel, entry.name)
+                                        }.onSuccess {
+                                            toaster.show("已切换为 ${entry.name}")
+                                            onDismiss()
+                                        }.onFailure { e ->
+                                            toaster.show(
+                                                "切换失败: ${e.message?.take(120)}",
+                                                type = ToastType.Error,
+                                            )
+                                        }
+                                        switching = null
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selected, onClick = null, enabled = !busy)
+                            Column(modifier = Modifier.padding(start = 8.dp)) {
+                                Text(entry.name.ifBlank { entry.id })
+                                if (entry.provider.isNotBlank()) {
+                                    Text(
+                                        entry.provider,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 子 Agent 运行进度（2026-12-07 三轮对比 P2）：最近 N 条 run（状态点 + 任务摘要 +
+ * 步数/耗时 + 错误/答案预览），按创建时间倒序。数据源 `GET /api/tenant/subagents/runs`
+ * 已按归属过滤；`ENABLE_SUBAGENT_PERSISTENCE` 关闭时服务端回空——空态如实提示。
+ */
+@Composable
+private fun SubagentRunsSheet(onDismiss: () -> Unit) {
+    val lyfclawChatService: LyfclawChatService = koinInject()
+    val runsState = androidx.compose.runtime.produceState(
+        initialValue = null as List<me.rerere.rikkahub.service.LyfclawChatService.LyfclawSubagentRun>?,
+    ) {
+        value = runCatching { lyfclawChatService.listSubagentRuns(limit = 30) }.getOrNull()
+    }
+    val runs = runsState.value
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("子 Agent 运行", style = MaterialTheme.typography.titleMedium)
+            when {
+                runs == null -> CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(vertical = 16.dp)
+                        .size(24.dp),
+                )
+                runs!!.isEmpty() -> Text(
+                    "没有子 Agent 运行记录（未启用持久化或尚未调度）",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                else -> LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(runs!!) { run ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // 状态点：running 转圈；completed 绿；failed/timeout/killed 红
+                                val color = when (run.status) {
+                                    "completed" -> MaterialTheme.colorScheme.primary
+                                    "running" -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.error
+                                }
+                                androidx.compose.foundation.Canvas(
+                                    modifier = Modifier.size(10.dp),
+                                ) {
+                                    drawCircle(color = color)
+                                }
+                                Text(
+                                    run.task.ifBlank { run.runId.take(12) },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(start = 8.dp).weight(1f),
+                                    maxLines = 2,
+                                )
+                                Text(
+                                    if (run.status == "running") "···"
+                                    else "%.1fs".format(run.elapsedSeconds),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            val detail = run.error.takeIf { it.isNotBlank() }
+                                ?: run.answerPreview.takeIf { it.isNotBlank() } ?: ""
+                            if (detail.isNotBlank()) {
+                                Text(
+                                    detail.take(140),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                )
+                            }
+                            if (run.stepsUsed > 0) {
+                                Text(
+                                    "depth ${run.depth} · ${run.stepsUsed} 步",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

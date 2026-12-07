@@ -13,6 +13,7 @@ import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -198,6 +200,26 @@ fun ChatInput(
     LaunchedEffect(voiceRecorder.errorMessage) {
         voiceRecorder.errorMessage?.takeIf { it.isNotBlank() }?.let { message ->
             toaster.show(message = message, type = ToastType.Error)
+        }
+    }
+
+    // PTT 长按对讲（2026-12-07 三轮对比 P3）：长按麦克风 = 按住录音；松手结束录音并
+    // 转写，转写完成自动发送（onVoiceMessageSend）。与「点击切语音模式」并存：
+    // 点 = 进录音条（可改文本/重试），长按 = 对讲直发。
+    var pttActive by remember { mutableStateOf(false) }
+    LaunchedEffect(voiceRecorder.phase, pttActive) {
+        if (pttActive && voiceRecorder.phase == VoiceRecorderPhase.Recorded) {
+            // 松手后转写完成：自动发送（复制顺序与录音条发送一致——先回调再 reset）
+            val text = voiceRecorder.transcript.trim()
+            val recording = voiceRecorder.recording
+            if (text.isNotEmpty() && recording != null) {
+                pttActive = false
+                onVoiceMessageSend(VoiceMessageSendRequest(recording = recording, transcript = text))
+                voiceRecorder.reset()
+            } else {
+                // 空转写：错误已由 errorMessage 的 LaunchedEffect toast，退出 PTT
+                pttActive = false
+            }
         }
     }
 
@@ -338,22 +360,41 @@ fun ChatInput(
                             }
                         }
 
-                        ActionIconButton(
-                            onClick = {
-                                if (voiceInputMode) {
-                                    // 退出语音模式：丢弃未发送的录音
-                                    voiceRecorder.delete()
-                                }
-                                voiceInputMode = !voiceInputMode
-                                if (voiceInputMode && !asrPermission.allRequiredPermissionsGranted) {
-                                    asrPermission.requestPermissions()
-                                }
-                            }
+                        // PTT 长按对讲：按住=录音，松手=转写直发；点击保持「切语音模式」语义。
+                        // pointerInput：onLongPress 起录，onPress 的 awaitRelease 停录。
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .pointerInput(voiceInputMode) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            if (voiceInputMode) {
+                                                // 退出语音模式：丢弃未发送的录音
+                                                voiceRecorder.delete()
+                                            }
+                                            voiceInputMode = !voiceInputMode
+                                            if (voiceInputMode && !asrPermission.allRequiredPermissionsGranted) {
+                                                asrPermission.requestPermissions()
+                                            }
+                                        },
+                                        onLongPress = {
+                                            if (!asrPermission.allRequiredPermissionsGranted) {
+                                                asrPermission.requestPermissions()
+                                                return@detectTapGestures
+                                            }
+                                            if (voiceInputMode) return@detectTapGestures
+                                            pttActive = true
+                                            voiceRecorder.start()
+                                        },
+                                        onPress = { tryAwaitRelease(); if (pttActive) voiceRecorder.stop() },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (voiceInputMode) HugeIcons.Keyboard else HugeIcons.Voice,
+                                imageVector = if (voiceInputMode || pttActive) HugeIcons.Keyboard else HugeIcons.Voice,
                                 contentDescription = stringResource(R.string.asr_button_content_description),
-                                tint = if (voiceInputMode) {
+                                tint = if (voiceInputMode || pttActive) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant

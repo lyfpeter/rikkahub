@@ -45,6 +45,7 @@ import me.rerere.hugeicons.stroke.Book03
 import me.rerere.hugeicons.stroke.Clapping01
 import me.rerere.hugeicons.stroke.Database02
 import me.rerere.hugeicons.stroke.Folder01
+import me.rerere.hugeicons.stroke.Time04
 import me.rerere.hugeicons.stroke.GlobalSearch
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.ImageUpload
@@ -258,6 +259,19 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             },
                             headlineContent = { Text("工作区") },
                             supportingContent = { Text("浏览当前 bot 的会话工作区文件") },
+                        )
+                        // 定时任务面（2026-12-07 三轮对比 P1）：列表 + 启停 + run 历史
+                        item(
+                            onClick = { navController.navigate(Screen.LyfclawSchedule) },
+                            leadingContent = {
+                                CardGroupIcon(
+                                    HugeIcons.Time04,
+                                    containerColor = containerColor,
+                                    contentColor = contentColor,
+                                )
+                            },
+                            headlineContent = { Text("定时任务") },
+                            supportingContent = { Text("查看、启停己属 bot 的定时任务") },
                         )
                     }
                 }

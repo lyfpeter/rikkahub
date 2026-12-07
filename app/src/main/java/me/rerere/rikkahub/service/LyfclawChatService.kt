@@ -406,6 +406,233 @@ class LyfclawChatService(
         }
     }
 
+    /** 定时任务行（`GET /api/tenant/schedule/list`，归属过滤在后端）。 */
+    @Serializable
+    data class LyfclawScheduleTask(
+        val id: String,
+        val name: String = "",
+        val expr: String = "",
+        val message: String = "",
+        @SerialName("bot_label") val botLabel: String = "",
+        val enabled: Boolean = true,
+        @SerialName("next_run") val nextRun: Double = 0.0,
+        @SerialName("run_at") val runAt: String = "",
+        @SerialName("task_type") val taskType: String = "cron",
+    )
+
+    /** 定时任务运行记录行（`GET /api/tenant/schedule/runs`）。 */
+    @Serializable
+    data class LyfclawScheduleRun(
+        @SerialName("run_id") val runId: String,
+        @SerialName("task_id") val taskId: String = "",
+        @SerialName("started_at") val startedAt: Double = 0.0,
+        @SerialName("finished_at") val finishedAt: Double = 0.0,
+        val status: String = "",
+        val result: String = "",
+    )
+
+    /**
+     * 列己属定时任务（`GET /api/tenant/schedule/list`，服务端按归属过滤，返回协议含
+     * 额外投递目标字段——用 ignoreUnknownKeys 忽略）。
+     */
+    suspend fun listScheduleTasks(): List<LyfclawScheduleTask> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/schedule/list")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("List schedule failed: ${resp.code} $body")
+            val arr = json.parseToJsonElement(body).jsonObject["tasks"] as? JsonArray
+            arr?.mapNotNull { el ->
+                runCatching {
+                    json.decodeFromString(LyfclawScheduleTask.serializer(), el.toString())
+                }.getOrNull()
+            } ?: emptyList()
+        }
+    }
+
+    /**
+     * 启停己属定时任务（`POST /api/tenant/schedule/toggle`；非己任务 404 抛异常）。
+     */
+    suspend fun toggleScheduleTask(taskId: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val payload = buildJsonObject {
+            put("task_id", taskId)
+            put("enabled", enabled)
+        }.toString()
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/schedule/toggle")
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                val body = resp.body?.string().orEmpty()
+                throw Exception("Toggle schedule failed: ${resp.code} $body")
+            }
+        }
+    }
+
+    /**
+     * 己属任务的运行记录（`GET /api/tenant/schedule/runs`；`taskId` 空时跨任务汇总）。
+     */
+    suspend fun listScheduleRuns(taskId: String = "", limit: Int = 50): List<LyfclawScheduleRun> =
+        withContext(Dispatchers.IO) {
+            val settings = settingsStore.settingsFlow.value
+            val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+            val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+            val q = if (taskId.isBlank()) "" else "&task_id=${java.net.URLEncoder.encode(taskId, "UTF-8")}"
+            val request = Request.Builder()
+                .url("$baseUrl/api/tenant/schedule/runs?limit=$limit$q")
+                .get()
+                .header("Authorization", "Bearer $token")
+                .build()
+
+            okHttpClient.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw Exception("Schedule runs failed: ${resp.code} $body")
+                val arr = json.parseToJsonElement(body).jsonObject["runs"] as? JsonArray
+                arr?.mapNotNull { el ->
+                    runCatching {
+                        json.decodeFromString(LyfclawScheduleRun.serializer(), el.toString())
+                    }.getOrNull()
+                } ?: emptyList()
+            }
+        }
+
+    /** 租户允许 / 模型目录条目（`GET /api/tenant/models` 简化投影）。 */
+    @Serializable
+    data class LyfclawModelEntry(
+        val id: String = "",
+        val name: String = "",
+        val provider: String = "",
+    )
+
+    /**
+     * 租户可用模型候选（`GET /api/tenant/models`）。切主模型前给用户挑：
+     * 后端 `POST /chat/direct/model` 仍会做候选复核（越界 / env 钉住 409），
+     * 这里只做展示层。
+     */
+    suspend fun listModels(): List<LyfclawModelEntry> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/models")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("List models failed: ${resp.code} $body")
+            val root = json.parseToJsonElement(body).jsonObject
+            // 形态：{catalog: [{provider, name, ...}], allow: [...], tenant_providers: [...]}
+            val catalog = root["catalog"] as? JsonArray ?: return@use emptyList()
+            val entries = catalog.mapNotNull { el ->
+                (el as? JsonObject)?.let {
+                    LyfclawModelEntry(
+                        id = it["id"]?.jsonPrimitive?.contentOrNull
+                            ?: it["name"]?.jsonPrimitive?.contentOrNull ?: "",
+                        name = it["name"]?.jsonPrimitive?.contentOrNull ?: "",
+                        provider = it["provider"]?.jsonPrimitive?.contentOrNull ?: "",
+                    )
+                }
+            }
+            // 允许清单存在时按它收窄展示（后端切换还会复核，这里只是第一层）
+            val allow = (root["allow"] as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet()
+            if (allow == null) entries else entries.filter { it.name in allow }
+        }
+    }
+
+    /**
+     * 切换己属 bot 主模型（`POST /api/tenant/chat/direct/model`，写租户覆盖层）。
+     * 业务失败（租户配置权 / 候选越界 / env 钉住）→ 409/403/400 抛异常，由调用方提示。
+     */
+    suspend fun switchModel(botLabel: String, model: String) = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val payload = buildJsonObject {
+            put("bot_label", botLabel)
+            put("model", model)
+        }.toString()
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/chat/direct/model")
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                val body = resp.body?.string().orEmpty()
+                throw Exception("Switch model failed: ${resp.code} $body")
+            }
+        }
+    }
+
+    /** 子 Agent 运行记录行（`GET /api/tenant/subagents/runs`）。 */
+    @Serializable
+    data class LyfclawSubagentRun(
+        @SerialName("run_id") val runId: String = "",
+        @SerialName("parent_conversation_id") val parentConversationId: String = "",
+        val task: String = "",
+        val depth: Int = 0,
+        val status: String = "",
+        @SerialName("created_at") val createdAt: Double = 0.0,
+        @SerialName("ended_at") val endedAt: Double = 0.0,
+        @SerialName("steps_used") val stepsUsed: Int = 0,
+        @SerialName("elapsed_seconds") val elapsedSeconds: Double = 0.0,
+        val error: String = "",
+        @SerialName("answer_preview") val answerPreview: String = "",
+    )
+
+    /**
+     * 子 Agent 运行记录（`GET /api/tenant/subagents/runs`，后端只回调用者归属会话的记录）。
+     * `parent` 传会话键可收窄到当前会话。
+     */
+    suspend fun listSubagentRuns(
+        parent: String = "",
+        limit: Int = 50,
+    ): List<LyfclawSubagentRun> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val q = if (parent.isBlank()) "" else "&parent=${java.net.URLEncoder.encode(parent, "UTF-8")}"
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/subagents/runs?limit=$limit$q")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("Subagent runs failed: ${resp.code} $body")
+            val arr = json.parseToJsonElement(body).jsonObject["runs"] as? JsonArray
+            arr?.mapNotNull { el ->
+                runCatching {
+                    json.decodeFromString(LyfclawSubagentRun.serializer(), el.toString())
+                }.getOrNull()
+            } ?: emptyList()
+        }
+    }
+
     /** 工作区目录树条目（`GET /api/tenant/files/tree`）。 */
     @Serializable
     data class LyfclawTreeEntry(
