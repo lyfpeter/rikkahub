@@ -1,0 +1,64 @@
+app/src/main/java/me/rerere/rikkahub/service/LyfclawChatService.kt
+  s_50b59fda753c62::t_07b2a3d0eb2807 543-552,555-558
+  s_50b59fda753c62::t_81b99ff54de1fc 589-635
+  s_50b59fda753c62::t_2ee5c603846908 515-542,553-554,559-588
+  s_50b59fda753c62::t_2f14c1f99d0f7a 409-514
+app/src/main/java/me/rerere/rikkahub/ui/pages/auth/LyfclawSchedulePage.kt
+  s_50b59fda753c62::t_338bd853cd7194 1-38,41-239
+  s_50b59fda753c62::t_12a3c824173dee 39-40
+app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
+  s_50b59fda753c62::t_a6b1f01facb792 528-533
+  s_50b59fda753c62::t_9d2c58be641d5a 693-696
+  s_50b59fda753c62::t_efe5de84a64515 107
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
+  s_50b59fda753c62::t_049a20ca9d4f9e 48
+  s_50b59fda753c62::t_83534056380ed1 263-275
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
+  s_50b59fda753c62::t_ad10e07344ccd7 7
+  s_50b59fda753c62::t_fcff2269ca8f87 14-15
+  s_50b59fda753c62::t_cb3b7948539ddf 981-986
+  s_50b59fda753c62::t_6278439f7577bd 1068-1073
+  s_50b59fda753c62::t_bdc29942a9bcb1 1002,1088
+  s_50b59fda753c62::t_90eebaaeb94546 77
+  s_50b59fda753c62::t_2c79b0f3d8c825 642-658,660-674,1051-1052,1119,1125-1126,1135-1136,1142-1144
+  s_50b59fda753c62::t_79c834a5d2ebdb 680-690,1054-1055,1146-1147
+  s_50b59fda753c62::t_766a375a7c1529 999-1001,1086-1087
+  s_50b59fda753c62::t_e318d14146e992 978-980
+  s_50b59fda753c62::t_a30536a3f30a76 987-989,996-998
+  s_50b59fda753c62::t_7dca3a731b8a55 1003-1005,1048-1050
+  s_50b59fda753c62::t_5592c900c08283 1053
+  s_50b59fda753c62::t_06d3374952a2ce 1056-1058,1065-1067
+  s_50b59fda753c62::t_609a3868479ffa 1074-1076,1083-1085
+  s_50b59fda753c62::t_b85caa3c923bb8 1089-1091,1116-1118
+  s_50b59fda753c62::t_f274a1ac056262 1120-1124
+  s_50b59fda753c62::t_8d7f75c262926d 1127-1129,1132-1134
+  s_50b59fda753c62::t_afd61bb4d458d0 1137-1141
+  s_50b59fda753c62::t_82239555f75f4d 1145
+  s_50b59fda753c62::t_430f99bff727d2 1148-1150
+  s_50b59fda753c62::t_84ee8d5940faf9 964-977,990-995,1006-1047,1059-1064,1077-1082,1092-1115,1130-1131
+app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
+  s_50b59fda753c62::t_63f59c2cf83a34 70
+  s_50b59fda753c62::t_2e0d0b0b940d3b 363-364,368-388,391
+  s_50b59fda753c62::t_5ed2f146c66b74 16
+  s_50b59fda753c62::t_b147eae6b0abff 390
+  s_50b59fda753c62::t_91f46d245d0e90 389
+  s_50b59fda753c62::t_4621b61059396f 206,209-218,221-225
+  s_50b59fda753c62::t_b3c393ef4d2b3e 365-367,392,395,397
+  s_50b59fda753c62::t_40d9053d2ddf00 207-208,219-220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "c872692bba530e864961c9ace00fce89c11fa636",
+  "prompts": {},
+  "sessions": {
+    "s_50b59fda753c62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6277ec8d-1128-4fb6-9901-4ab2fe665c2d",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf37 <liyf37@chinatelecom.cn>"
+    }
+  }
+}
