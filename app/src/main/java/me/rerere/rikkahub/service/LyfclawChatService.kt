@@ -145,13 +145,24 @@ class LyfclawChatService(
      *
      * **不传 label**：标识由后端生成并统一管理，客户端只提供 display_name / system_prompt；
      * 响应里的 `bot.label` 才是后续请求要用的稳定标识。
+     *
+     * `channelTypes` 为接入通道（direct / wecom / feishu / weixin，可多选）；空 = 后端默认 direct。
      */
-    suspend fun createBot(displayName: String, systemPrompt: String, runtime: String = ""): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun createBot(
+        displayName: String,
+        systemPrompt: String,
+        runtime: String = "",
+        channelTypes: List<String> = listOf("direct"),
+    ): JsonObject = withContext(Dispatchers.IO) {
         val settings = settingsStore.settingsFlow.value
         val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
         val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
         val rtPart = if (runtime.isNotBlank()) ""","runtime":"${runtime.replace("\"","\\\"")}"""" else ""
-        val body = """{"display_name":"${displayName.replace("\"","\\\"")}","system_prompt":"${systemPrompt.replace("\"","\\\"").replace("\n","\\n")}"$rtPart}"""
+        val chPart = if (channelTypes.isNotEmpty()) {
+            val items = channelTypes.joinToString(",") { "\"${it.replace("\"", "\\\"")}\"" }
+            ""","channel_types":[$items]"""
+        } else ""
+        val body = """{"display_name":"${displayName.replace("\"","\\\"")}","system_prompt":"${systemPrompt.replace("\"","\\\"").replace("\n","\\n")}"$rtPart$chPart}"""
         val request = Request.Builder()
             .url("$baseUrl/api/tenant/bots")
             .post(body.toRequestBody("application/json".toMediaType()))

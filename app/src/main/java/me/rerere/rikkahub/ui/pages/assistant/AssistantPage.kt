@@ -3,6 +3,7 @@ package me.rerere.rikkahub.ui.pages.assistant
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -146,8 +147,8 @@ fun AssistantPage(
             availableRuntimes = runtimes,
             isCreate = true,
             onDismiss = { showCreateSheet = false },
-            onSave = { displayName, systemPrompt, runtime ->
-                vm.createBot(displayName, systemPrompt, runtime)
+            onSave = { displayName, systemPrompt, runtime, channelTypes ->
+                vm.createBot(displayName, systemPrompt, runtime, channelTypes)
                 showCreateSheet = false
             },
         )
@@ -175,7 +176,7 @@ fun AssistantPage(
             availableRuntimes = runtimes,
             isCreate = false,
             onDismiss = { editingBot = null },
-            onSave = { displayName, systemPrompt, runtime ->
+            onSave = { displayName, systemPrompt, runtime, _ ->
                 vm.updateBot(bot.label, displayName, systemPrompt.ifBlank { null }, runtime)
                 editingBot = null
             },
@@ -243,11 +244,16 @@ private fun BotEditSheet(
     availableRuntimes: List<LyfclawRuntime>,
     isCreate: Boolean,
     onDismiss: () -> Unit,
-    onSave: (displayName: String, systemPrompt: String, runtime: String) -> Unit,
+    onSave: (displayName: String, systemPrompt: String, runtime: String, channelTypes: List<String>) -> Unit,
 ) {
     var displayName by remember { mutableStateOf(initialDisplayName) }
     var systemPrompt by remember { mutableStateOf(initialSystemPrompt) }
     var runtime by remember { mutableStateOf(initialRuntime) }
+    // 接入通道（仅创建时可选）：默认勾选 direct，可追加企微 / 飞书 / 个人微信。
+    val channels = remember { mutableStateListOf("direct") }
+    val channelChoices = remember {
+        listOf("direct" to "Direct（Web 聊天）", "wecom" to "企业微信", "feishu" to "飞书", "weixin" to "个人微信")
+    }
     val sheetState = rememberModalBottomSheetState()
 
     // 候选 = 后端白名单；若当前值不在其中（如白名单收紧后的旧值），追加一项保底显示，
@@ -297,13 +303,55 @@ private fun BotEditSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (isCreate) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "接入通道（可多选）",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        channelChoices.forEach { (id, label) ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable {
+                                    if (id in channels) channels.remove(id) else channels.add(id)
+                                },
+                            ) {
+                                Checkbox(
+                                    checked = id in channels,
+                                    onCheckedChange = { checked ->
+                                        if (checked) {
+                                            if (id !in channels) channels.add(id)
+                                        } else {
+                                            channels.remove(id)
+                                        }
+                                    },
+                                )
+                                Text(label, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
             Row(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
                 TextButton(
-                    onClick = { onSave(displayName.trim(), systemPrompt.trim(), runtime) },
+                    onClick = {
+                        onSave(
+                            displayName.trim(),
+                            systemPrompt.trim(),
+                            runtime,
+                            if (channels.isEmpty()) listOf("direct") else channels.toList(),
+                        )
+                    },
                     enabled = if (isCreate) displayName.isNotBlank() else true,
                 ) { Text(stringResource(R.string.save)) }
             }

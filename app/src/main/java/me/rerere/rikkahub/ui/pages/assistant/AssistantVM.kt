@@ -76,11 +76,17 @@ class AssistantVM(
         }
     }
 
-    fun createBot(displayName: String, systemPrompt: String, runtime: String = "", onSuccess: () -> Unit = {}) {
+    fun createBot(
+        displayName: String,
+        systemPrompt: String,
+        runtime: String = "",
+        channelTypes: List<String> = listOf("direct"),
+        onSuccess: () -> Unit = {},
+    ) {
         viewModelScope.launch {
             runCatching {
-                // 不传 label：标识由后端生成；仅让用户提供显示名 / 系统提示 / 运行时。
-                lyfclawChatService.createBot(displayName, systemPrompt, runtime)
+                // 不传 label：标识由后端生成；仅让用户提供显示名 / 系统提示 / 运行时 / 接入通道。
+                lyfclawChatService.createBot(displayName, systemPrompt, runtime, channelTypes)
             }.onSuccess {
                 fetchBots()
                 onSuccess()
