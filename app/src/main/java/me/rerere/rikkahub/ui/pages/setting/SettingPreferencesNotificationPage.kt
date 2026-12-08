@@ -207,6 +207,15 @@ fun SettingPreferencesNotificationPage(vm: SettingVM = koinViewModel()) {
                             supportingContent = { Text(stringResource(R.string.setting_page_preferences_notification_lyfclaw_push_desc)) },
                             headlineContent = { Text(stringResource(R.string.setting_page_preferences_notification_lyfclaw_push)) },
                         )
+                        // 回复语音播报（12-08 direct-media：回复完成调 /voice/tts 播放）
+                        switchItem(
+                            checked = settings.lyfclawVoiceReply,
+                            onCheckedChange = { value ->
+                                vm.updateSettings { it.copy(lyfclawVoiceReply = value) }
+                            },
+                            supportingContent = { Text(stringResource(R.string.setting_page_preferences_notification_lyfclaw_voice_reply_desc)) },
+                            headlineContent = { Text(stringResource(R.string.setting_page_preferences_notification_lyfclaw_voice_reply)) },
+                        )
                         if (settings.lyfclawBackgroundPush) {
                             // 电池优化白名单
                             if (batteryOptimized) {

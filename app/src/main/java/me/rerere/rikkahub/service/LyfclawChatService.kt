@@ -46,6 +46,9 @@ data class LyfclawChatRequest(
     val web_search: Boolean = false,
     // 幂等键（2026-12-06 P2）：outbox 重发带原 key，服务端同键去重/回放 done
     val idempotency_key: String? = null,
+    // 图片来源（12-08 direct-media）：http(s) URL / data URL / 工作区绝对路径。
+    // 先经 uploadImage 落到 bot 工作区再传路径；服务端 native 内联给视觉模型。
+    val images: List<String>? = null,
 )
 
 @Serializable
@@ -802,6 +805,88 @@ class LyfclawChatService(
     }
 
     /**
+     * 上传图片到 bot 工作区（`POST /api/tenant/chat/direct/upload`，裸 body）。
+     *
+     * 与 [uploadAudio] 同一端点，MIME 按扩展名给 image 类型；返回工作区内**绝对路径**，
+     * 由 [sendMessage] 的 `images` 字段带给服务端做 native 视觉内联（12-08 direct-media）。
+     */
+    suspend fun uploadImage(
+        botLabel: String,
+        file: File,
+        filename: String = file.name,
+    ): String = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val mime = when (file.extension.lowercase()) {
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "bmp" -> "image/bmp"
+            else -> "image/jpeg"
+        }
+        val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
+        val encodedName = java.net.URLEncoder.encode(filename, "UTF-8")
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/chat/direct/upload?bot_label=$encodedBot&filename=$encodedName")
+            .post(file.asRequestBody(mime.toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw Exception("Upload image failed: ${resp.code} $body")
+            }
+            json.parseToJsonElement(body).jsonObject["path"]
+                ?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+                ?: throw Exception("Upload image returned no path: $body")
+        }
+    }
+
+    /**
+     * 后端语音合成（`POST /api/tenant/voice/tts`，12-08 direct-media）：把回复文本交
+     * 给后端 TTS（服务端 REST API），返回合成的音频字节。
+     *
+     * @return 音频字节；合成失败 / 无内容返回 null（调用方静默跳过，不打断聊天）。
+     */
+    suspend fun synthesize(
+        text: String,
+        voice: String? = null,
+        speed: Float? = null,
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val payload = buildJsonObject {
+            put("text", text)
+            put("include_audio", true)
+            if (!voice.isNullOrBlank()) put("voice", voice)
+            if (speed != null) put("speed", speed)
+        }.toString()
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/voice/tts")
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        runCatching {
+            okHttpClient.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) return@runCatching null
+                val obj = json.parseToJsonElement(body).jsonObject
+                if (obj["success"]?.jsonPrimitive?.contentOrNull != "true") return@runCatching null
+                val b64 = obj["audio_base64"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
+                android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            }
+        }.getOrNull()
+    }
+
+    /**
      * 后端语音识别（`POST /api/tenant/voice/stt`）：把工作区内的音频路径交给后端转写。
      *
      * **客户端不做任何转写**——识别在服务端完成，只回文本。
@@ -891,6 +976,7 @@ class LyfclawChatService(
         text: String,
         conversationId: String? = null,
         idempotencyKey: String? = null,
+        images: List<String>? = null,
     ): Flow<LyfclawSseEvent> = flow {
         val settings = settingsStore.settingsFlow.value
         val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
@@ -898,7 +984,7 @@ class LyfclawChatService(
 
         val requestBody = json.encodeToString(
             LyfclawChatRequest.serializer(),
-            LyfclawChatRequest(botLabel, text, conversationId, idempotency_key = idempotencyKey),
+            LyfclawChatRequest(botLabel, text, conversationId, idempotency_key = idempotencyKey, images = images),
         ).toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()

@@ -72,6 +72,11 @@ data class Settings(
      * 后台也能收到定时任务消息并弹出通知。需要 lyfclaw 已启用。
      */
     val lyfclawBackgroundPush: Boolean = false,
+    /**
+     * lyfclaw 回复语音播报（12-08 direct-media）：回复完成后把正文文本交给后端
+     * `/voice/tts` 合成（服务端 STT/TTS 用 REST API），客户端下载音频并播放。
+     */
+    val lyfclawVoiceReply: Boolean = false,
 ) {
     /** 是否已连接 lyfclaw 后端（用于 ChatService 分流判断） */
     val isLyfclawEnabled: Boolean get() = lyfclawBaseUrl.isNotBlank() && lyfclawToken != null

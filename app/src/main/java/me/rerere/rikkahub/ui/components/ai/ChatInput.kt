@@ -346,18 +346,16 @@ fun ChatInput(
                         // 推理等级由后端按 bot 配置决定；客户端不再持有模型能力清单，这里不再显示本地切换入口
                         Spacer(modifier = Modifier.weight(1f))
 
-                        // lyfclaw 模式隐藏附件「+」入口（2026-12-07 遗留 #4）：
-                        // runLyfclawTurn 只提取 Text parts——选了的图片/文档不会发给
-                        // 后端（静默丢弃），呈现假成功。语音走专用 upload 链不受影响。
-                        if (!settings.isLyfclawEnabled) {
-                            ActionIconButton(
-                                onClick = onMoreClick
-                            ) {
-                                Icon(
-                                    imageVector = HugeIcons.Add01,
-                                    contentDescription = stringResource(R.string.more_options)
-                                )
-                            }
+                        // 附件「+」入口已对 lyfclaw 模式放开（12-08 direct-media）：
+                        // 图片 parts 经 uploadImage 上传 bot 工作区、随 images 字段发给
+                        // 后端 native 内联。语音走专用 upload 链不受影响。
+                        ActionIconButton(
+                            onClick = onMoreClick
+                        ) {
+                            Icon(
+                                imageVector = HugeIcons.Add01,
+                                contentDescription = stringResource(R.string.more_options)
+                            )
                         }
 
                         // PTT 长按对讲：按住=录音，松手=转写直发；点击保持「切语音模式」语义。

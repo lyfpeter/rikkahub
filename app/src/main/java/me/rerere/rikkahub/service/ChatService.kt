@@ -687,6 +687,29 @@ class ChatService(
     }
 
     /**
+     * 图片附件上传（12-08 direct-media）：Image part 的 Url（本地 content/file Uri 或
+     * http）→ FilesManager 拷成 `files/uploads/` 下的真实 File → 上传 bot 工作区，
+     * 返回绝对路径列表（供 [LyfclawChatRequest.images]）。
+     *
+     * http(s) 来源无需落盘重传——直接把 URL 交给服务端（省一次带宽）。
+     */
+    private suspend fun uploadLyfclawImages(
+        botLabel: String,
+        imageParts: List<me.rerere.ai.ui.UIMessagePart.Image>,
+    ): List<String> = imageParts.map { part ->
+        val url = part.url
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            url
+        } else {
+            val localUri = url.toUri()
+            val file = filesManager.createChatFilesByContents(listOf(localUri)).firstOrNull()
+                ?.let { java.io.File(it.toString()) }
+                ?: throw IllegalStateException("Failed to copy image: $url")
+            lyfclawChatService!!.uploadImage(botLabel, file)
+        }
+    }.takeIf { it.isNotEmpty() } ?: emptyList()
+
+    /**
      * T7: lyfclaw 后端对话轮次。
      *
      * 把用户消息发到 lyfclaw /api/tenant/chat/direct/stream，解析 SSE 事件流，
@@ -704,6 +727,9 @@ class ChatService(
         }
 
         val text = userContent.filterIsInstance<me.rerere.ai.ui.UIMessagePart.Text>().joinToString("") { it.text }
+        // 图片附件（12-08 direct-media）：Image parts 先拷到临时文件上传 bot 工作区，
+        // 拿绝对路径后经请求 images 字段交给服务端 native 内联。上传失败抛错（不静默丢弃）。
+        val imageParts = userContent.filterIsInstance<me.rerere.ai.ui.UIMessagePart.Image>()
         // 后端会话键 = 稳定的 `dm-<uuid>`（首次生成并落 config，之后复用）。
         // 不能用会话「标题」：标题会随自动命名 / 用户改名变化，键变则历史裂开（见本次修复）。
         val convId = ensureLyfclawConversationId(session)
@@ -711,6 +737,9 @@ class ChatService(
         try {
             // 解析可用的 bot 标签（后端要求 bot_label 归属当前用户）
             val botLabel = resolveLyfclawBotLabel()
+
+            // 上传图片附件（content Uri → 临时文件 → 工作区路径）
+            val imagePaths = if (imageParts.isEmpty()) null else uploadLyfclawImages(botLabel, imageParts)
 
             // 创建 assistant 消息占位
             val assistantId = Uuid.random()
@@ -726,7 +755,7 @@ class ChatService(
 
             // 幂等键 = outbox 幂等键（同键穿透服务端去重；无 outbox 行的旁路轮不带）
             val idemKey = outboxManager?.keyFor(session.id, userContent)
-            val flow = lyfclawChatService!!.sendMessage(botLabel, text, convId, idempotencyKey = idemKey)
+            val flow = lyfclawChatService!!.sendMessage(botLabel, text, convId, idempotencyKey = idemKey, images = imagePaths)
             val accumulatedText = StringBuilder()
             // node_update 是渲染的权威来源（含 reasoning/tool/text parts）。收到过它之后
             // 就不再拿 delta 拼正文，避免两条路径叠加重复。
@@ -782,6 +811,13 @@ class ChatService(
                         // 回复已渲染到本地，推进水位把它挡在订阅快照之外，防止重复并入
                         persistLyfclawSession(session, event.sessionId)
                         session.flush()
+                        // 语音播报（12-08 direct-media）：开关开启时把最终正文交给后端
+                        // TTS 合成并播放。失败静默跳过（不打断正常收尾）。
+                        maybeSpeakLyfclawReply(
+                            text = parts.filterIsInstance<UIMessagePart.Text>()
+                                .joinToString("\n") { it.text }
+                                .ifBlank { event.text },
+                        )
                     }
                     is LyfclawSseEvent.Error -> {
                         reportFailure(session, Exception(event.message), R.string.error_title_send_message)
@@ -1042,6 +1078,11 @@ class ChatService(
             "text" -> UIMessagePart.Text(
                 text = part["text"]?.jsonPrimitive?.contentOrNull ?: "",
             )
+            // 用户消息里的图片 part（12-08 direct-media）：回显用户发的图（http/data URL
+            // 直接渲染；本地工作区路径在移动端无服务端 URL 可映射，跳过不猜）。
+            "image" -> part["url"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("data:") }
+                ?.let { UIMessagePart.Image(url = it) }
             "reasoning" -> UIMessagePart.Reasoning(
                 reasoning = part["reasoning"]?.jsonPrimitive?.contentOrNull ?: "",
                 finishedAt = part.parseInstant("finishedAt"),
@@ -2251,6 +2292,40 @@ class ChatService(
 
     private fun copyChatFile(url: String): String =
         filesManager.createChatFilesByContents(listOf(url.toUri())).firstOrNull()?.toString() ?: url
+
+    /**
+     * 语音播报（12-08 direct-media）：设置开关开启且文本非空时，把回复正文交后端
+     * `/voice/tts` 合成（服务端 STT/TTS 用 REST API），落临时文件后用系统
+     * MediaPlayer 播放。合成/播放失败一律吞掉——播报是旁路体验，不进错误链。
+     */
+    private suspend fun maybeSpeakLyfclawReply(text: String) {
+        if (text.isBlank()) return
+        val settings = settingsStore.settingsFlow.value
+        if (!settings.isLyfclawEnabled || !settings.lyfclawVoiceReply) return
+        val service = lyfclawChatService ?: return
+        val audio = runCatching { service.synthesize(text) }.getOrNull() ?: return
+        if (audio.isEmpty()) return
+        runCatching {
+            val tmp = java.io.File(context.cacheDir, "lyfclaw_tts_${System.currentTimeMillis()}.mp3")
+            tmp.writeBytes(audio)
+            withContext(kotlinx.coroutines.Dispatchers.IO) {
+                android.media.MediaPlayer().apply {
+                    setDataSource(tmp.absolutePath)
+                    setOnCompletionListener {
+                        it.release()
+                        runCatching { tmp.delete() }
+                    }
+                    setOnErrorListener { mp, _, _ ->
+                        mp.release()
+                        runCatching { tmp.delete() }
+                        true
+                    }
+                    prepare()
+                    start()
+                }
+            }
+        }
+    }
 
     suspend fun selectMessageNode(
         conversationId: Uuid,

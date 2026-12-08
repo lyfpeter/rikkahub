@@ -157,6 +157,9 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
 
         // lyfclaw 后台推送
         plain(LYFCLAW_BACKGROUND_PUSH, Settings::lyfclawBackgroundPush) { copy(lyfclawBackgroundPush = it) },
+
+        // lyfclaw 回复语音播报（12-08 direct-media：回复完成调 /voice/tts 播放）
+        plain(LYFCLAW_VOICE_REPLY, Settings::lyfclawVoiceReply) { copy(lyfclawVoiceReply = it) },
     )
 }
 

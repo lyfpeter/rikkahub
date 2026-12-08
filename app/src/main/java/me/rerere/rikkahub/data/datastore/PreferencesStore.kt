@@ -180,6 +180,9 @@ class SettingsStore internal constructor(
         // lyfclaw 后台推送开关
         val LYFCLAW_BACKGROUND_PUSH = booleanPreferencesKey("lyfclaw_background_push")
 
+        // lyfclaw 回复语音播报开关（12-08 direct-media：回复完成后调 /voice/tts 播放）
+        val LYFCLAW_VOICE_REPLY = booleanPreferencesKey("lyfclaw_voice_reply")
+
         // Uses the same DataStore singleton without starting settings flows or requiring Koin.
         internal suspend fun restoreBeforeInitialization(context: Context, settings: Settings, launchCount: Int) {
             require(!settings.init) { "Cannot restore uninitialized settings" }

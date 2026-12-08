@@ -1790,6 +1790,8 @@
   <string name="setting_page_preferences_notification_overlay_permission_desc">The floating window will not appear without this permission</string>
   <string name="setting_page_preferences_notification_lyfclaw_push">Background push</string>
   <string name="setting_page_preferences_notification_lyfclaw_push_desc">Keep a background service alive to receive scheduled task messages and show notifications</string>
+  <string name="setting_page_preferences_notification_lyfclaw_voice_reply">Voice reply</string>
+  <string name="setting_page_preferences_notification_lyfclaw_voice_reply_desc">Speak lyfclaw replies aloud using server-side TTS after each reply finishes</string>
   <string name="setting_page_preferences_notification_battery_optimization">Ignore battery optimizations</string>
   <string name="setting_page_preferences_notification_battery_optimization_desc">Allow the app to run in the background without being restricted by battery saver</string>
   <string name="setting_page_preferences_notification_auto_start">Allow autostart (%1$s)</string>

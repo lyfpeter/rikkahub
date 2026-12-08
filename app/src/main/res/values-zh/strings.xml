@@ -1785,6 +1785,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="setting_page_preferences_notification_overlay_permission_desc">没有权限时不会显示悬浮窗</string>
   <string name="setting_page_preferences_notification_lyfclaw_push">后台推送</string>
   <string name="setting_page_preferences_notification_lyfclaw_push_desc">常驻后台服务，接收定时任务消息并弹出通知</string>
+  <string name="setting_page_preferences_notification_lyfclaw_voice_reply">语音播报</string>
+  <string name="setting_page_preferences_notification_lyfclaw_voice_reply_desc">每次回复完成后，用服务端 TTS 朗读 lyfclaw 的回复</string>
   <string name="setting_page_preferences_notification_battery_optimization">关闭电池优化</string>
   <string name="setting_page_preferences_notification_battery_optimization_desc">允许应用在后台运行，不受省电模式限制</string>
   <string name="setting_page_preferences_notification_auto_start">允许自启动（%1$s）</string>
