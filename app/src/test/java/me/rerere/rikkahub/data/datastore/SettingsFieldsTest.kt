@@ -123,6 +123,7 @@ private val SAMPLE = Settings(
     lyfclawBotLabel = "bot",
     enabledMcpServices = setOf("mcp1"),
     lyfclawBackgroundPush = true,
+    lyfclawVoiceReply = true,
 )
 
 private val STORED_KEYS = setOf(
@@ -161,4 +162,5 @@ private val STORED_KEYS = setOf(
     "lyfclaw_bot_label",
     "enabled_mcp_services",
     "lyfclaw_background_push",
+    "lyfclaw_voice_reply",
 )
