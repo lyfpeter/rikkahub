@@ -21,6 +21,14 @@ interface ConversationDAO {
     @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId ORDER BY is_pinned DESC, update_at DESC")
     fun getConversationsOfAssistant(assistantId: String): Flow<List<ConversationEntity>>
 
+    /** 当前助手下的群会话：config JSON 里 groupMemberBotLabels 非空。 */
+    @Query(
+        "SELECT * FROM conversationentity WHERE assistant_id = :assistantId " +
+            "AND config LIKE '%\"groupMemberBotLabels\":[\"%' " +
+            "ORDER BY is_pinned DESC, update_at DESC"
+    )
+    fun getGroupConversationsOfAssistant(assistantId: String): Flow<List<ConversationEntity>>
+
     @Query("SELECT title FROM conversationentity WHERE assistant_id = :assistantId")
     suspend fun getTitlesOfAssistant(assistantId: String): List<String>
 

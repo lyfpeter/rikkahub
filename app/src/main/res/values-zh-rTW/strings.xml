@@ -1806,4 +1806,13 @@
   <string name="group_chat_create">建立群聊</string>
   <string name="group_chat_need_two">至少選擇 2 個 Bot</string>
   <string name="group_chat_mention_hint">@ 某個成員可讓它單獨回覆</string>
+  <string name="lyfclaw_group_manage_title">群組成員</string>
+  <string name="lyfclaw_group_manage_hint">首位成員為群主；請至少保留 1 名成員，解散群組請到抽屜的群組列表中刪除。</string>
+  <string name="lyfclaw_group_manage_hint_fixed">首位成員為群主。空選提交即回到與該 Bot 的單聊。</string>
+  <string name="lyfclaw_drawer_direct">單聊</string>
+  <string name="lyfclaw_drawer_groups">群組</string>
+  <string name="lyfclaw_group_delete_confirm">確定刪除群組「%1$s」？此操作無法復原。</string>
+  <string name="lyfclaw_direct_switch_title">切換為單聊？</string>
+  <string name="lyfclaw_direct_switch_text">「%1$s」目前是群組視窗。切換為單聊將清空群組成員，歷史訊息保留。</string>
+  <string name="lyfclaw_direct_switch_action">切換為單聊</string>
 </resources>

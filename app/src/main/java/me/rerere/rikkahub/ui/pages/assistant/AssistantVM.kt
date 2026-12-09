@@ -152,11 +152,14 @@ class AssistantVM(
         viewModelScope.launch {
             runCatching {
                 val assistantId = settingsStore.settingsFlow.value.assistantId
+                val nameByLabel = _bots.value.associate {
+                    it.label to it.displayName.ifBlank { it.label }
+                }
                 val conversation = Conversation.ofId(
                     id = Uuid.random(),
                     assistantId = assistantId,
                 ).copy(
-                    title = memberBotLabels.joinToString("、"),
+                    title = memberBotLabels.joinToString("、") { nameByLabel[it] ?: it },
                     config = ConversationConfig(
                         groupMemberBotLabels = memberBotLabels,
                         lyfclawGroupConversationId = "grp-${Uuid.random()}",

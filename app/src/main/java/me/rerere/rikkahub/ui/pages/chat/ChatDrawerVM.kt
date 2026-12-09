@@ -25,6 +25,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.ConversationConfig
 import me.rerere.rikkahub.data.model.Folder
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.FolderRepository
@@ -38,7 +39,7 @@ import kotlin.uuid.Uuid
 class ChatDrawerVM(
     private val context: Application,
     private val settingsStore: SettingsStore,
-    conversationRepo: ConversationRepository,
+    private val conversationRepo: ConversationRepository,
     private val folderRepo: FolderRepository,
     private val chatService: ChatService,
     private val savedStateHandle: SavedStateHandle,
@@ -103,6 +104,11 @@ class ChatDrawerVM(
             }
             .cachedIn(viewModelScope)
 
+    /** lyfclaw 抽屉的群聊段：当前助手下 groupMemberBotLabels 非空的会话。 */
+    val groupConversations: StateFlow<List<Conversation>> = assistantIdFlow
+        .flatMapLatest { conversationRepo.getGroupConversationsOfAssistant(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val scrollIndex: Int get() = savedStateHandle["scrollIndex"] ?: 0
     val scrollOffset: Int get() = savedStateHandle["scrollOffset"] ?: 0
 
@@ -163,6 +169,53 @@ class ChatDrawerVM(
         viewModelScope.launch {
             // 经 ChatService 移动：活跃会话会先同步内存态，避免后续整对象保存覆盖 folder_id
             chatService.moveConversationToFolder(conversationId, folderId)
+        }
+    }
+
+    /** 群聊重命名：走 ChatService，已打开的聊天页内存 session 同步更新。 */
+    suspend fun renameConversation(conversationId: Uuid, title: String) {
+        chatService.updateTitle(conversationId, title)
+    }
+
+    /** 抽屉群聊删除：走 ChatService，停生成并清理活跃 session。 */
+    suspend fun deleteConversation(conversationId: Uuid) {
+        chatService.deleteConversation(conversationId)
+    }
+
+    /** 抽屉「单聊」入口：把固定窗口的群成员清空，退回该 bot 的 1:1（历史保留）。 */
+    suspend fun convertToDirect(conversationId: Uuid) {
+        chatService.updateGroupMembers(conversationId, emptyList())
+    }
+
+    /**
+     * 抽屉新建群聊：与助手页入口同构，但标题用 bot 显示名（不要落技术 label）。
+     * 成员按选择顺序，首位是群主。
+     */
+    fun createGroupConversation(
+        members: List<Pair<String, String>>,
+        onCreated: (Uuid) -> Unit,
+        onError: (String) -> Unit = {},
+    ) {
+        if (members.size < 2) return
+        viewModelScope.launch {
+            runCatching {
+                val assistantId = settingsStore.settingsFlow.value.assistantId
+                val conversation = Conversation.ofId(
+                    id = Uuid.random(),
+                    assistantId = assistantId,
+                ).copy(
+                    title = members.joinToString("、") { it.second },
+                    config = ConversationConfig(
+                        groupMemberBotLabels = members.map { it.first },
+                        lyfclawGroupConversationId = "grp-${Uuid.random()}",
+                    ),
+                )
+                conversationRepo.insertConversation(conversation)
+                conversation.id
+            }.onSuccess(onCreated)
+                .onFailure { e ->
+                    onError(e.message ?: "Failed to create group")
+                }
         }
     }
 

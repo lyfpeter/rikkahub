@@ -360,7 +360,7 @@ private fun BotEditSheet(
 }
 
 @Composable
-private fun GroupCreateSheet(
+internal fun GroupCreateSheet(
     bots: List<LyfclawBot>,
     onDismiss: () -> Unit,
     onConfirm: (List<String>) -> Unit,

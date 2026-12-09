@@ -1971,6 +1971,10 @@ class ChatService(
             val incarnation = session.incarnation
             val conversation = session.state.value
             if (!force && conversation.title.isNotBlank()) return@withLoadedSession
+            // 群名由成员/用户维护，别被首条消息摘要覆盖（手动 force 仍可重新生成）
+            if (!force && conversation.config?.groupMemberBotLabels.orEmpty().isNotEmpty()) {
+                return@withLoadedSession
+            }
 
             val settings = settingsStore.awaitLoaded()
             // 关掉自动生成后只跳过对话结束时的自动调用，手动重新生成照常执行

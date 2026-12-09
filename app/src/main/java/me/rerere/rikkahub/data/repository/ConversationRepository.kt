@@ -65,6 +65,17 @@ class ConversationRepository(
             }
     }
 
+    fun getGroupConversationsOfAssistant(assistantId: Uuid): Flow<List<Conversation>> {
+        return conversationDAO
+            .getGroupConversationsOfAssistant(assistantId.toString())
+            .map { rows ->
+                rows
+                    .map { conversationEntityToConversation(it, emptyList()) }
+                    // SQL LIKE 是粗筛；历史 config 可能有空白/换行，这里按结构再过滤一遍
+                    .filter { it.config?.groupMemberBotLabels.orEmpty().isNotEmpty() }
+            }
+    }
+
     suspend fun getTitlesOfAssistant(assistantId: Uuid): Set<String> =
         conversationDAO.getTitlesOfAssistant(assistantId.toString()).toSet()
 

@@ -1846,6 +1846,15 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="lyfclaw_plugins_empty_hint">该 Bot 暂无可用插件。</string>
   <string name="lyfclaw_plugins_overridden">已为该 Bot 覆盖</string>
   <string name="lyfclaw_plugins_overridden_tag">已覆盖</string>
+  <string name="lyfclaw_group_manage_title">群成员</string>
+  <string name="lyfclaw_group_manage_hint">首位成员为群主；请至少保留 1 名成员，解散群请到抽屉的群聊列表中删除。</string>
+  <string name="lyfclaw_group_manage_hint_fixed">首位成员为群主。空选提交即回到与该 Bot 的单聊。</string>
+  <string name="lyfclaw_drawer_direct">单聊</string>
+  <string name="lyfclaw_drawer_groups">群聊</string>
+  <string name="lyfclaw_group_delete_confirm">确定删除群聊「%1$s」？此操作不可恢复。</string>
+  <string name="lyfclaw_direct_switch_title">切换为单聊？</string>
+  <string name="lyfclaw_direct_switch_text">「%1$s」当前是群聊窗口。切换为单聊将清空群成员，历史消息保留。</string>
+  <string name="lyfclaw_direct_switch_action">切换为单聊</string>
   <string name="lyfclaw_branch_title">服务端分支</string>
   <string name="lyfclaw_branch_hint">切换该服务端会话的活跃分支，之后的对话沿新链进行。</string>
   <string name="lyfclaw_branch_none">服务端会话暂无分支（或会话尚未绑定）。</string>

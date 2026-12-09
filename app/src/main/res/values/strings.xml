@@ -1865,7 +1865,14 @@
   <string name="lyfclaw_voice_no_audio">No valid audio was recorded</string>
   <string name="lyfclaw_offline_banner">Offline — messages will be sent when back online</string>
   <string name="lyfclaw_group_manage_title">Group Members</string>
-  <string name="lyfclaw_group_manage_hint">First member is the group host. Empty selection is not allowed.</string>
+  <string name="lyfclaw_group_manage_hint">First member is the group host; keep at least one member. To dissolve the group, delete it from the group list in the drawer.</string>
+  <string name="lyfclaw_group_manage_hint_fixed">First member is the group host. Submit an empty selection to return to a 1:1 chat with this bot.</string>
+  <string name="lyfclaw_drawer_direct">Chats</string>
+  <string name="lyfclaw_drawer_groups">Groups</string>
+  <string name="lyfclaw_group_delete_confirm">Delete group %1$s? This cannot be undone.</string>
+  <string name="lyfclaw_direct_switch_title">Switch to 1:1 chat?</string>
+  <string name="lyfclaw_direct_switch_text">%1$s is currently a group chat window. Switching to 1:1 will clear its group members (message history is kept).</string>
+  <string name="lyfclaw_direct_switch_action">Switch to 1:1</string>
   <string name="lyfclaw_branch_title">Server Branches</string>
   <string name="lyfclaw_branch_hint">Switch the active branch of this server session; messages afterwards follow the new chain.</string>
   <string name="lyfclaw_branch_none">No branches on the server session (or the session is not bound yet).</string>

@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.chat
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +19,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -57,6 +62,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Folder01
@@ -70,6 +76,7 @@ import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.Sorting01
 import me.rerere.hugeicons.stroke.Tick01
 import me.rerere.hugeicons.stroke.TransactionHistory
+import me.rerere.hugeicons.stroke.UserGroup
 import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
@@ -78,16 +85,21 @@ import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
+import me.rerere.rikkahub.service.LyfclawBot
+import me.rerere.rikkahub.service.LyfclawChatService
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
 import me.rerere.rikkahub.ui.components.ui.Greeting
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.UpdateCard
+import me.rerere.rikkahub.ui.pages.assistant.GroupCreateSheet
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
 import me.rerere.ui.toast.ToastType
 import me.rerere.rikkahub.ui.hooks.EditStateContent
 import me.rerere.rikkahub.ui.hooks.getOrCreateLyfclawBotConversationId
+import me.rerere.rikkahub.ui.hooks.readStringPreference
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.modifier.onClick
 import me.rerere.rikkahub.utils.navigateToChatPage
@@ -103,6 +115,7 @@ fun ChatDrawerContent(
     vm: ChatVM,
     settings: Settings,
     current: Conversation,
+    drawerState: DrawerState? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -142,6 +155,46 @@ fun ChatDrawerContent(
                     userNickname = newNickname
                 )
             )
+        }
+    }
+
+    // lyfclaw 抽屉：群聊列表 / 新建 / 重命名 / 删除
+    val groupConversations by drawerVm.groupConversations.collectAsStateWithLifecycle()
+    val lyfclawChatService: LyfclawChatService = koinInject()
+    val lyfclawBots by androidx.compose.runtime.produceState(
+        initialValue = emptyList<LyfclawBot>(),
+        settings.isLyfclawEnabled,
+    ) {
+        value = if (settings.isLyfclawEnabled) {
+            runCatching { lyfclawChatService.fetchBots() }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+    }
+    val botNameByLabel = remember(lyfclawBots) {
+        lyfclawBots.associate { it.label to it.displayName.ifBlank { it.label } }
+    }
+    var showCreateGroupSheet by remember { mutableStateOf(false) }
+    var groupToRename by remember { mutableStateOf<Conversation?>(null) }
+    var groupToDelete by remember { mutableStateOf<Conversation?>(null) }
+    val groupRenameState = useEditState<String> { newTitle ->
+        groupToRename?.let { group ->
+            scope.launch { drawerVm.renameConversation(group.id, newTitle) }
+        }
+        groupToRename = null
+    }
+
+    // 点击「单聊」的 bot：若该 bot 的固定窗口当前是群聊，先确认再转回单聊
+    var pendingDirectSwitch by remember { mutableStateOf<Pair<LyfclawBot, String>?>(null) }
+
+    fun switchToBot(bot: LyfclawBot, id: String) {
+        if (bot.label != settings.lyfclawBotLabel) {
+            vm.updateSettings { it.copy(lyfclawBotLabel = bot.label) }
+        }
+        scope.launch {
+            // 目标是同一个会话时导航不会换页，抽屉需要主动关掉
+            drawerState?.close()
+            navigateToChatPage(navController, Uuid.parse(id))
         }
     }
 
@@ -306,34 +359,69 @@ fun ChatDrawerContent(
                 drawerHeader()
             }
 
-            // lyfclaw 模式：侧边栏直接显示 bot 列表
+            // lyfclaw 模式：单聊 bot + 群聊两段式导航
             if (settings.isLyfclawEnabled) {
-                val lyfclawChatService = koinInject<me.rerere.rikkahub.service.LyfclawChatService>()
-                val bots by androidx.compose.runtime.produceState(
-                    initialValue = emptyList<me.rerere.rikkahub.service.LyfclawBot>(),
-                ) {
-                    value = runCatching { lyfclawChatService.fetchBots() }.getOrDefault(emptyList())
-                }
-
-                bots.forEach { bot ->
-                    NavigationDrawerItem(
-                        label = { Text(bot.displayName.ifBlank { bot.label }) },
-                        selected = bot.label == settings.lyfclawBotLabel,
-                        onClick = {
-                            if (bot.label != settings.lyfclawBotLabel) {
-                                vm.updateSettings { it.copy(lyfclawBotLabel = bot.label) }
+                val currentIsGroup = current.config?.groupMemberBotLabels.orEmpty().isNotEmpty()
+                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    item(key = "lyfclaw:direct-header") {
+                        DrawerSectionTitle(stringResource(R.string.lyfclaw_drawer_direct))
+                    }
+                    items(lyfclawBots, key = { "bot:${it.label}" }) { bot ->
+                        NavigationDrawerItem(
+                            label = { Text(bot.displayName.ifBlank { bot.label }) },
+                            selected = !currentIsGroup && bot.label == settings.lyfclawBotLabel,
+                            onClick = {
+                                // 每个 bot 固定一个对话窗口：点开的就是该 bot 的历史对话
+                                val id = context.getOrCreateLyfclawBotConversationId(bot.label)
+                                // 当前页就是该固定窗口时，直接看 current 的 config 最可靠
+                                val targetIsGroup =
+                                    (current.id.toString() == id &&
+                                        current.config?.groupMemberBotLabels.orEmpty().isNotEmpty()) ||
+                                        groupConversations.any { it.id.toString() == id }
+                                if (targetIsGroup) {
+                                    // 该窗口已被转成群聊：确认后再退回单聊，避免看起来「点了没反应」
+                                    pendingDirectSwitch = bot to id
+                                } else {
+                                    switchToBot(bot, id)
+                                }
+                            },
+                            icon = { Icon(painter = androidx.compose.ui.res.painterResource(me.rerere.rikkahub.R.drawable.ic_stat_rikkahub), contentDescription = null) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    item(key = "lyfclaw:groups-header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DrawerSectionTitle(
+                                text = stringResource(R.string.lyfclaw_drawer_groups),
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (lyfclawBots.size >= 2) {
+                                IconButton(onClick = { showCreateGroupSheet = true }) {
+                                    Icon(HugeIcons.Add01, stringResource(R.string.group_chat_new))
+                                }
                             }
-                            // 每个 bot 固定一个对话窗口：点开的就是该 bot 的历史对话
-                            val id = context.getOrCreateLyfclawBotConversationId(bot.label)
-                            scope.launch {
-                                navigateToChatPage(navController, Uuid.parse(id))
-                            }
-                        },
-                        icon = { Icon(painter = androidx.compose.ui.res.painterResource(me.rerere.rikkahub.R.drawable.ic_stat_rikkahub), contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        }
+                    }
+                    items(groupConversations, key = { "group:${it.id}" }) { group ->
+                        GroupConversationItem(
+                            title = groupConversationTitle(group, botNameByLabel),
+                            selected = group.id == current.id,
+                            onClick = {
+                                if (group.id != current.id) {
+                                    navController.navigate(Screen.Chat(group.id.toString()))
+                                }
+                            },
+                            onRename = {
+                                groupToRename = group
+                                groupRenameState.open(group.title)
+                            },
+                            onDelete = { groupToDelete = group },
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.weight(1f))
             } else {
                 ConversationList(
                     current = current,
@@ -474,6 +562,130 @@ fun ChatDrawerContent(
                     Text(stringResource(R.string.chat_page_cancel))
                 }
             }
+        )
+    }
+
+    // 新建群聊（复用助手页的成员选择 Sheet）
+    if (showCreateGroupSheet) {
+        GroupCreateSheet(
+            bots = lyfclawBots,
+            onDismiss = { showCreateGroupSheet = false },
+            onConfirm = { labels ->
+                showCreateGroupSheet = false
+                val members = labels.map { label -> label to (botNameByLabel[label] ?: label) }
+                drawerVm.createGroupConversation(
+                    members = members,
+                    onCreated = { id -> navController.navigate(Screen.Chat(id.toString())) },
+                    onError = { message -> toaster.show(message, type = ToastType.Error) },
+                )
+            },
+        )
+    }
+
+    // 群聊重命名
+    groupRenameState.EditStateContent { title, onUpdate ->
+        AlertDialog(
+            onDismissRequest = {
+                groupRenameState.dismiss()
+                groupToRename = null
+            },
+            title = { Text(stringResource(R.string.chat_page_edit_title)) },
+            text = {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = onUpdate,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.lyfclaw_drawer_groups)) },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { groupRenameState.confirm() }) {
+                    Text(stringResource(R.string.chat_page_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    groupRenameState.dismiss()
+                    groupToRename = null
+                }) {
+                    Text(stringResource(R.string.chat_page_cancel))
+                }
+            },
+        )
+    }
+
+    // 群聊删除确认
+    groupToDelete?.let { group ->
+        AlertDialog(
+            onDismissRequest = { groupToDelete = null },
+            title = { Text(stringResource(R.string.chat_page_delete)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.lyfclaw_group_delete_confirm,
+                        groupConversationTitle(group, botNameByLabel),
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        groupToDelete = null
+                        val deletingCurrent = group.id == current.id
+                        scope.launch {
+                            drawerVm.deleteConversation(group.id)
+                            if (deletingCurrent && settings.lyfclawBotLabel.isNotBlank()) {
+                                val fixedId = context.readStringPreference(
+                                    "lyfclaw_bot_conversation:${settings.lyfclawBotLabel}"
+                                ) ?: context.getOrCreateLyfclawBotConversationId(settings.lyfclawBotLabel)
+                                navigateToChatPage(navController, Uuid.parse(fixedId))
+                            }
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.chat_page_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { groupToDelete = null }) {
+                    Text(stringResource(R.string.chat_page_cancel))
+                }
+            },
+        )
+    }
+
+    // 单聊入口命中「已被转成群聊」的固定窗口：确认后退回单聊（历史保留）
+    pendingDirectSwitch?.let { (bot, id) ->
+        AlertDialog(
+            onDismissRequest = { pendingDirectSwitch = null },
+            title = { Text(stringResource(R.string.lyfclaw_direct_switch_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.lyfclaw_direct_switch_text,
+                        bot.displayName.ifBlank { bot.label },
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDirectSwitch = null
+                        scope.launch {
+                            drawerVm.convertToDirect(Uuid.parse(id))
+                            switchToBot(bot, id)
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.lyfclaw_direct_switch_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDirectSwitch = null }) {
+                    Text(stringResource(R.string.chat_page_cancel))
+                }
+            },
         )
     }
 
@@ -705,6 +917,100 @@ fun ChatDrawerContent(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** 抽屉小节标题（lyfclaw 单聊 / 群聊）。 */
+@Composable
+private fun DrawerSectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(start = 12.dp, top = 10.dp, bottom = 4.dp),
+    )
+}
+
+/**
+ * 群会话在抽屉/顶栏的标题：优先用户改过的 conversation.title；未命名（或历史版本把
+ * 群成员 label 直接当标题）时回退到成员显示名。
+ */
+internal fun groupConversationTitle(
+    conversation: Conversation,
+    nameByLabel: Map<String, String>,
+): String {
+    val labels = conversation.config?.groupMemberBotLabels.orEmpty()
+    val memberNames = labels.joinToString("、") { label -> nameByLabel[label] ?: label }
+    val legacyLabelTitle = labels.joinToString("、")
+    return conversation.title.takeIf { it.isNotBlank() && it != legacyLabelTitle }
+        ?: memberNames
+}
+
+@Composable
+private fun GroupConversationItem(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val backgroundColor = if (selected) {
+        MaterialTheme.colorScheme.surfaceColorAtElevation(8.dp)
+    } else {
+        Color.Transparent
+    }
+    var showMenu by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50f))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { showMenu = true },
+            )
+            .background(backgroundColor),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = HugeIcons.UserGroup,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 10.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_page_rename)) },
+                    leadingIcon = { Icon(HugeIcons.PencilEdit01, null) },
+                    onClick = {
+                        showMenu = false
+                        onRename()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_page_delete)) },
+                    leadingIcon = { Icon(HugeIcons.Delete01, null) },
+                    onClick = {
+                        showMenu = false
+                        onDelete()
+                    },
+                )
             }
         }
     }

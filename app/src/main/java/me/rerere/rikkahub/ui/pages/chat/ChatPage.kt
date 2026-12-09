@@ -102,6 +102,7 @@ import me.rerere.rikkahub.ui.context.LocalVoicePlayback
 import me.rerere.rikkahub.ui.context.Navigator
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.ui.hooks.EditStateContent
+import me.rerere.rikkahub.ui.hooks.readStringPreference
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.utils.base64Decode
 import me.rerere.rikkahub.utils.navigateToChatPage
@@ -253,7 +254,8 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
                         navController = navController,
                         current = conversation,
                         vm = vm,
-                        settings = setting
+                        settings = setting,
+                        drawerState = drawerState,
                     )
                 }
             ) {
@@ -624,10 +626,11 @@ private fun TopBar(
                 Column {
                     val provider = chatModel?.findProvider(providers = settings.providers, checkOverwrite = false)
                     // lyfclaw 模式：左上角一律显示「机器名（bot）」而非自动生成的会话标题
-                    // （标题派生自首条消息，会把机器名顶掉）。群会话显示成员名。
+                    // （标题派生自首条消息，会把机器名顶掉）。群会话优先显示群名，未命名回退成员名。
                     val lyfclawTitle = when {
                         !settings.isLyfclawEnabled -> null
-                        groupMembers.isNotEmpty() -> groupMembers.joinToString("、") { it.second }
+                        groupMembers.isNotEmpty() ->
+                            groupConversationTitle(conversation, groupMembers.toMap())
                         else -> settings.lyfclawBotLabel.ifBlank { null }
                     }
                     Text(
@@ -698,8 +701,16 @@ private fun TopBar(
                 }
             }
             if (showGroupManager) {
+                // 仅 bot 固定单聊窗口允许清空成员退回单聊；其他群解散请到抽屉群列表删除
+                val context = LocalContext.current
+                val fixedBotConversationId = context.readStringPreference(
+                    "lyfclaw_bot_conversation:${settings.lyfclawBotLabel}"
+                )
+                val allowEmpty = fixedBotConversationId != null &&
+                    conversation.id.toString() == fixedBotConversationId
                 GroupMemberManagerSheet(
                     currentMembers = groupMembers.map { it.first },
+                    allowEmpty = allowEmpty,
                     onDismiss = { showGroupManager = false },
                     onUpdate = { labels ->
                         onUpdateGroupMembers(labels)
@@ -786,10 +797,14 @@ private fun TopBar(
 /**
  * 群成员管理（2026-12-07 遗留 #3）：拉全部 bot 复选成员；确认写回
  * [ConversationConfig.groupMemberBotLabels]（空 = 转回单聊）。
+ *
+ * [allowEmpty] 仅 bot 固定单聊窗口为 true：空选提交等于退回该 bot 单聊；
+ * 其他群必须保留至少 1 人（解散走抽屉群列表删除，避免产生无法再进入的孤儿会话）。
  */
 @Composable
 private fun GroupMemberManagerSheet(
     currentMembers: List<String>,
+    allowEmpty: Boolean,
     onDismiss: () -> Unit,
     onUpdate: (List<String>) -> Unit,
 ) {
@@ -812,7 +827,10 @@ private fun GroupMemberManagerSheet(
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                stringResource(me.rerere.rikkahub.R.string.lyfclaw_group_manage_hint),
+                stringResource(
+                    if (allowEmpty) me.rerere.rikkahub.R.string.lyfclaw_group_manage_hint_fixed
+                    else me.rerere.rikkahub.R.string.lyfclaw_group_manage_hint
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -839,8 +857,8 @@ private fun GroupMemberManagerSheet(
                 TextButton(onClick = onDismiss) { Text(stringResource(me.rerere.rikkahub.R.string.chat_page_cancel)) }
                 Button(
                     onClick = { onUpdate(selected.toList()) },
-                    // 首位是群主：至少 1 人
-                    enabled = selected.isNotEmpty(),
+                    // 首位是群主；固定单聊窗口允许空选（退回单聊），其他群至少 1 人
+                    enabled = selected.isNotEmpty() || allowEmpty,
                 ) { Text(stringResource(me.rerere.rikkahub.R.string.send)) }
             }
         }
