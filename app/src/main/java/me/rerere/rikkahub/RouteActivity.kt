@@ -86,6 +86,7 @@ import me.rerere.rikkahub.ui.pages.extensions.mcp.McpServicesPage
 import me.rerere.rikkahub.ui.pages.extensions.plugins.PluginsPage
 import me.rerere.rikkahub.ui.pages.favorite.FavoritePage
 import me.rerere.rikkahub.ui.pages.history.HistoryPage
+import me.rerere.rikkahub.ui.pages.home.HomePage
 import me.rerere.rikkahub.ui.pages.log.LogPage
 import me.rerere.rikkahub.ui.pages.setting.SettingAboutPage
 import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesPage
@@ -237,13 +238,8 @@ class RouteActivity : ComponentActivity() {
         val migrationState by DatabaseMigrationTracker.state.collectAsStateWithLifecycle()
 
         val startScreen = if (settings.isLyfclawEnabled) {
-            if (settings.lyfclawBotLabel.isNotBlank()) {
-                // lyfclaw 模式：每个 bot 只有一个固定对话窗口，启动直接回到它，
-                // 历史由 ChatService.syncLyfclawBotHistory 在该对话打开时合并进来。
-                Screen.Chat(id = getOrCreateLyfclawBotConversationId(settings.lyfclawBotLabel))
-            } else {
-                Screen.Assistant
-            }
+            // 微信式主页：底栏「会话/通讯录/发现/我的」；聊天页压栈进入。
+            Screen.Home
         } else {
             Screen.LyfclawLogin
         }
@@ -352,6 +348,11 @@ class RouteActivity : ComponentActivity() {
                                 )
                             }
 
+                            // 微信式主页（lyfclaw 模式）：底栏会话/通讯录/发现/我的
+                            entry<Screen.Home> {
+                                HomePage()
+                            }
+
                             entry<Screen.MemoryFile> { key ->
                                 MemoryFilePage(memoryId = key.memoryId, path = key.path)
                             }
@@ -453,17 +454,10 @@ class RouteActivity : ComponentActivity() {
                             // T6: lyfclaw 认证页面
                             entry<Screen.LyfclawLogin> {
                                 LyfclawLoginPage(
-                                    onLoginSuccess = { botLabel ->
-                                        // 回到该 bot 的固定会话窗口；没有可用 bot 才回助手页。
-                                        // 绝不用随机 UUID 新建会话（会凭空多出一个「新聊天」）。
+                                    onLoginSuccess = { _ ->
+                                        // 登录成功进微信式主页；会话 tab 会列出各 bot 固定窗口
                                         backStack.clear()
-                                        if (!botLabel.isNullOrBlank()) {
-                                            backStack.add(
-                                                Screen.Chat(getOrCreateLyfclawBotConversationId(botLabel))
-                                            )
-                                        } else {
-                                            backStack.add(Screen.Assistant)
-                                        }
+                                        backStack.add(Screen.Home)
                                     },
                                     onNavigateToRegister = {
                                         backStack.add(Screen.LyfclawRegister)
@@ -476,15 +470,9 @@ class RouteActivity : ComponentActivity() {
 
                             entry<Screen.LyfclawRegister> {
                                 LyfclawRegisterPage(
-                                    onRegisterSuccess = { botLabel ->
+                                    onRegisterSuccess = { _ ->
                                         backStack.clear()
-                                        if (!botLabel.isNullOrBlank()) {
-                                            backStack.add(
-                                                Screen.Chat(getOrCreateLyfclawBotConversationId(botLabel))
-                                            )
-                                        } else {
-                                            backStack.add(Screen.Assistant)
-                                        }
+                                        backStack.add(Screen.Home)
                                     },
                                     onNavigateToLogin = {
                                         backStack.removeLastOrNull()
@@ -605,6 +593,10 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object Assistant : Screen
+
+    /** 微信式主页（lyfclaw 模式）：底栏会话/通讯录/发现/我的。 */
+    @Serializable
+    data object Home : Screen
 
     /** 记忆库 [memoryId] 里的一个文件，[path] 为 null 时新建 */
     @Serializable

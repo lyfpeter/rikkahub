@@ -1862,6 +1862,13 @@
   <string name="lyfclaw_outbox_banner_unsent">Not sent: %1$s</string>
   <string name="lyfclaw_outbox_retry">Retry</string>
   <string name="lyfclaw_outbox_dismiss">Discard</string>
+  <string name="home_tab_chats">Chats</string>
+  <string name="home_tab_contacts">Contacts</string>
+  <string name="home_tab_discover">Discover</string>
+  <string name="home_tab_me">Me</string>
+  <string name="home_discover_schedule">Scheduled Tasks</string>
+  <string name="home_discover_workspace">Workspace</string>
+  <string name="home_discover_stats">Usage Stats</string>
   <string name="lyfclaw_voice_no_audio">No valid audio was recorded</string>
   <string name="lyfclaw_offline_banner">Offline — messages will be sent when back online</string>
   <string name="lyfclaw_group_manage_title">Group Members</string>

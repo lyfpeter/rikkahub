@@ -1863,4 +1863,11 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="stats_page_plan_monthly_tokens">月度 Token</string>
   <string name="stats_page_plan_monthly_cost">月度成本</string>
   <string name="stats_page_plan_no_budget">该套餐未配置配额预算。</string>
+  <string name="home_tab_chats">会话</string>
+  <string name="home_tab_contacts">通讯录</string>
+  <string name="home_tab_discover">发现</string>
+  <string name="home_tab_me">我的</string>
+  <string name="home_discover_schedule">定时任务</string>
+  <string name="home_discover_workspace">工作区</string>
+  <string name="home_discover_stats">使用统计</string>
 </resources>

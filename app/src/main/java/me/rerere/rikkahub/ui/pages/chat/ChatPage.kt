@@ -75,6 +75,7 @@ import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.AiChat02
+import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.GitBranch
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
@@ -212,6 +213,29 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
             }
             vm.chatListInitialized = true
         }
+    }
+
+    // lyfclaw 模式：微信式布局，抽屉已由主页（Screen.Home 底栏四 tab）取代，
+    // 聊天页只负责展示当前会话，返回键/返回按钮回主页。
+    if (setting.isLyfclawEnabled) {
+        ChatPageContent(
+            inputState = inputState,
+            loadingJob = loadingJob,
+            processingStatus = processingStatus,
+            setting = setting,
+            conversation = conversation,
+            drawerState = drawerState,
+            navController = navController,
+            vm = vm,
+            chatListState = chatListState,
+            assistant = assistant,
+            currentChatModel = currentChatModel,
+            bigScreen = false,
+            errors = errors,
+            onDismissError = { vm.dismissError(it) },
+            onClearAllErrors = { vm.clearAllErrors() },
+        )
+        return
     }
 
     when {
@@ -357,6 +381,7 @@ private fun ChatPageContent(
                     bigScreen = bigScreen,
                     drawerState = drawerState,
                     previewMode = previewMode,
+                    navController = navController,
                     onNewChat = {
                         navigateToChatPage(navController)
                     },
@@ -585,6 +610,7 @@ private fun TopBar(
     drawerState: DrawerState,
     bigScreen: Boolean,
     previewMode: Boolean,
+    navController: Navigator,
     onClickMenu: () -> Unit,
     onNewChat: () -> Unit,
     onUpdateTitle: (String) -> Unit,
@@ -601,7 +627,16 @@ private fun TopBar(
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
-            if (!bigScreen) {
+            if (settings.isLyfclawEnabled) {
+                // 微信式布局：聊天页返回主页，不再有抽屉
+                IconButton(
+                    onClick = {
+                        navController.popBackStack()
+                    }
+                ) {
+                    Icon(HugeIcons.ArrowLeft01, stringResource(R.string.back))
+                }
+            } else if (!bigScreen) {
                 IconButton(
                     onClick = {
                         scope.launch { drawerState.open() }
