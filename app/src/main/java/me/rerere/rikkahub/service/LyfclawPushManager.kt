@@ -19,8 +19,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.event.AppEvent
-import me.rerere.rikkahub.ui.hooks.getOrCreateLyfclawBotConversationId
 import me.rerere.rikkahub.data.event.AppEventBus
+import me.rerere.rikkahub.ui.hooks.getOrCreateLyfclawBotConversationId
 
 private const val TAG = "LyfclawPushMgr"
 

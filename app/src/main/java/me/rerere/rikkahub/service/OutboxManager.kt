@@ -1,6 +1,5 @@
 package me.rerere.rikkahub.service
 
-import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +9,7 @@ import kotlinx.coroutines.launch
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.db.dao.OutboxMessageDAO
 import me.rerere.rikkahub.data.db.entity.OutboxMessageEntity
+import kotlin.uuid.Uuid
 
 /** 失败停牌消息的 UI 投影（id = 原 outbox 幂等键，重试清行后新发送生成新键）。 */
 data class OutboxFailedItem(
@@ -19,7 +19,6 @@ data class OutboxFailedItem(
     val error: String?,
     val createdAt: Long,
 )
-
 
 /**
  * 持久发件箱（persistent outbox）：
