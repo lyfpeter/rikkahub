@@ -44,15 +44,12 @@ import me.rerere.hugeicons.stroke.Alert01
 import me.rerere.hugeicons.stroke.Book03
 import me.rerere.hugeicons.stroke.Clapping01
 import me.rerere.hugeicons.stroke.Database02
-import me.rerere.hugeicons.stroke.Folder01
-import me.rerere.hugeicons.stroke.Time04
 import me.rerere.hugeicons.stroke.GlobalSearch
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.ImageUpload
 import me.rerere.hugeicons.stroke.LookTop
 import me.rerere.hugeicons.stroke.McpServer
 import me.rerere.hugeicons.stroke.Moon02
-import me.rerere.hugeicons.stroke.Package
 import me.rerere.hugeicons.stroke.ServerStack01
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.SmartPhone01
@@ -189,12 +186,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
                     )
-                    item(
-                        onClick = { navController.navigate(Screen.Extensions) },
-                        leadingContent = { CardGroupIcon(HugeIcons.Package, containerColor = containerColor, contentColor = contentColor) },
-                        supportingContent = { Text(stringResource(R.string.setting_page_extensions_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_page_extensions)) },
-                    )
+                    // 扩展管理入口已移至主页「发现」tab，此处不再重复展示
                 }
             }
 
@@ -246,34 +238,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             Text(if (loggedIn) settings.lyfclawUsername.ifBlank { "lyfclaw" } else "登录 lyfclaw")
                         },
                     )
-                    // 工作区只读浏览（2026-12-07 Top5 之 ⑤）：登录后可用
-                    if (loggedIn) {
-                        item(
-                            onClick = { navController.navigate(Screen.LyfclawWorkspace) },
-                            leadingContent = {
-                                CardGroupIcon(
-                                    HugeIcons.Folder01,
-                                    containerColor = containerColor,
-                                    contentColor = contentColor,
-                                )
-                            },
-                            headlineContent = { Text("工作区") },
-                            supportingContent = { Text("浏览当前 bot 的会话工作区文件") },
-                        )
-                        // 定时任务面（2026-12-07 三轮对比 P1）：列表 + 启停 + run 历史
-                        item(
-                            onClick = { navController.navigate(Screen.LyfclawSchedule) },
-                            leadingContent = {
-                                CardGroupIcon(
-                                    HugeIcons.Time04,
-                                    containerColor = containerColor,
-                                    contentColor = contentColor,
-                                )
-                            },
-                            headlineContent = { Text("定时任务") },
-                            supportingContent = { Text("查看、启停己属 bot 的定时任务") },
-                        )
-                    }
+                    // 工作区 / 定时任务入口已移至主页「发现」tab，此处不再重复展示
                 }
                 if (showServerDialog) {
                     LyfclawServerDialog(
