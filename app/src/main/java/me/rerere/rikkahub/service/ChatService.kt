@@ -1362,20 +1362,23 @@ class ChatService(
     /**
      * 服务端快照里是否已经包含本地最后一条 assistant 回复。
      * 没有包含 = 快照滞后（刚在本机产生的回复还没落服务端），此时不能整段替换。
+     *
+     * 比对必须走 [normalizeMergeText] + [isSameLyfclawText] 的**统一口径**：
+     * 出站文本带时间前置（`⏱ HH:MM | 耗时`）而落库文本不带，原先用精确集合成员判定
+     * 恒为 false ⇒ 每次 sync 都追加一遍本地尾段，回复与工具卡逐轮累积。
      */
     private fun lyfclawNeedsLocalTail(conv: Conversation, serverMessages: List<UIMessage>): Boolean {
         val serverAssistantTexts = serverMessages
             .filter { it.role == MessageRole.ASSISTANT }
-            .map(::lyfclawMessageText)
+            .map { normalizeMergeText(lyfclawMessageText(it)) }
             .filter { it.isNotEmpty() }
-            .toHashSet()
         val localLastAssistantText = conv.messageNodes
             .flatMap { it.messages }
             .filter { it.role == MessageRole.ASSISTANT }
-            .map(::lyfclawMessageText)
+            .map { normalizeMergeText(lyfclawMessageText(it)) }
             .lastOrNull { it.isNotEmpty() }
             ?: return false
-        return localLastAssistantText !in serverAssistantTexts
+        return serverAssistantTexts.none { isSameLyfclawText(it, localLastAssistantText) }
     }
 
     /** 本地尾段（最后一条用户消息起）补回服务端历史；服务端已有的同文本消息不重复追加。 */
@@ -1386,16 +1389,32 @@ class ChatService(
         val nodes = conv.messageNodes
         val lastUserIdx = nodes.indexOfLast { node -> node.messages.any { it.role == MessageRole.USER } }
         if (lastUserIdx < 0) return emptyList()
-        val seen = serverMessages.map(::lyfclawMessageText).filter { it.isNotEmpty() }.toMutableList()
+        val seen = serverMessages.map { normalizeMergeText(lyfclawMessageText(it)) }
+            .filter { it.isNotEmpty() }.toMutableList()
+        // 空文本消息（纯工具卡）按 role + toolCallId 结构签名去重。
+        // 原先 `if (text.isEmpty()) return@filter true` 无条件保留 ⇒ 每次 sync 都追加一份，
+        // 实测单个节点累积到 8 条空卡。
+        val seenToolSigs = serverMessages
+            .filter { lyfclawMessageText(it).isEmpty() }
+            .map(::lyfclawToolSignature)
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
         return nodes.drop(lastUserIdx).mapNotNull { node ->
             val kept = node.messages.filter { msg ->
-                val text = lyfclawMessageText(msg)
-                if (text.isEmpty()) return@filter true
-                val idx = seen.indexOf(text)
+                val text = normalizeMergeText(lyfclawMessageText(msg))
+                if (text.isEmpty()) {
+                    val sig = lyfclawToolSignature(msg)
+                    // 拿不到工具 id 的空消息无法区分，保留（宁可多留，不误删真实内容）
+                    if (sig.isEmpty()) return@filter true
+                    return@filter seenToolSigs.add(sig)
+                }
+                val idx = seen.indexOfFirst { isSameLyfclawText(it, text) }
                 if (idx >= 0) {
                     seen.removeAt(idx)
                     false
                 } else {
+                    // 本地尾段内部同样去重，避免同一条回复被补回多次
+                    seen.add(text)
                     true
                 }
             }
@@ -1880,10 +1899,7 @@ class ChatService(
         fun isDuplicateOfTail(msg: UIMessage): Boolean {
             val text = normalizeMergeText(lyfclawMessageText(msg))
             if (text.isEmpty()) return false
-            return tailTexts.any { tail ->
-                tail == text ||
-                    (tail.length >= 12 && text.length >= 12 && (tail.contains(text) || text.contains(tail)))
-            }
+            return tailTexts.any { tail -> isSameLyfclawText(tail, text) }
         }
         if (watermark == null) {
             // 首次校准：检查 snapshot 中是否有比本地更新的消息
@@ -1975,7 +1991,13 @@ class ChatService(
             .filter { it.isNotEmpty() }
     }
 
-    private fun normalizeMergeText(text: String): String = text.replace(Regex("\\s+"), "")
+    // 归一化与同一性判定的**单一实现**在 LyfclawMergeText（纯函数，可 JVM 单测）。
+    // 这里只做委托，禁止在此另写一份口径 —— 口径分裂正是 2026-12-10 重复累积事故的根因。
+    private fun normalizeMergeText(text: String): String = LyfclawMergeText.normalize(text)
+
+    private fun isSameLyfclawText(a: String, b: String): Boolean = LyfclawMergeText.isSame(a, b)
+
+    private fun lyfclawToolSignature(msg: UIMessage): String = LyfclawMergeText.toolSignature(msg)
 
     /** 从全量快照 payload（`conversation.messageNodes[]`）里收集 assistant 消息候选。 */
     private fun snapshotAssistantCandidates(payload: JsonObject?): List<Pair<Double, UIMessage>> {
