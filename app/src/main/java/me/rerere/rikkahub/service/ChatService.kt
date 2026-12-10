@@ -14,7 +14,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.completeWith
 import kotlinx.coroutines.currentCoroutineContext
@@ -1804,30 +1806,45 @@ class ChatService(
      * - 生成中：把候选暂存到 pending 队列，等生成结束后自动重试合并，
      *   避免覆盖在途内容的同时不让推送丢失。
      * - 未落库的新会话无可并入，直接跳过。
+     * - 多路并发：前台/后台订阅与积压回拉可能同时收到同一帧，整个
+     *   「读水位 → 去重判定 → 追加」按会话串行（[lyfclawMergeLocks]），
+     *   后一次合并一定基于前一次落定后的最新状态做判定。
      */
     private suspend fun mergeLyfclawMessages(
         conversationId: Uuid,
         candidates: List<Pair<Double, UIMessage>>,
     ) {
         if (candidates.isEmpty()) return
-        withLoadedSession(conversationId, createIfMissing = false) { session ->
-            if (!session.existsInDatabase) return@withLoadedSession
-            // 生成中：暂存候选，生成结束后重试
-            if (session.getJob()?.isActive == true) {
-                session.pendingLyfclawMerge.addAll(candidates)
-                session.generationJob.value?.invokeOnCompletion {
-                    appScope.launch {
-                        val pending = session.drainPendingLyfclawMerge()
-                        if (pending.isNotEmpty()) {
-                            mergeLyfclawMessages(conversationId, pending)
+        val mergeLock = lyfclawMergeLocks.computeIfAbsent(conversationId) { Mutex() }
+        mergeLock.withLock {
+            withLoadedSession(conversationId, createIfMissing = false) { session ->
+                if (!session.existsInDatabase) return@withLoadedSession
+                // 生成中：暂存候选，生成结束后重试
+                if (session.getJob()?.isActive == true) {
+                    session.pendingLyfclawMerge.addAll(candidates)
+                    session.generationJob.value?.invokeOnCompletion {
+                        appScope.launch {
+                            val pending = session.drainPendingLyfclawMerge()
+                            if (pending.isNotEmpty()) {
+                                mergeLyfclawMessages(conversationId, pending)
+                            }
                         }
                     }
+                    return@withLoadedSession
                 }
-                return@withLoadedSession
+                doMergeLyfclawMessages(conversationId, session, candidates)
             }
-            doMergeLyfclawMessages(conversationId, session, candidates)
         }
     }
+
+    /**
+     * 按会话的合并串行锁。竞态背景：doMerge 的水位/尾段文本判定发生在
+     * session.writeMutex **之外**，两路订阅并发合并同一帧时会基于同一份旧快照
+     * 各自通过判定、各追加一次同一条回复。此锁把「读-判-写」整段串行化；
+     * 锁序固定为 mergeLock → session.writeMutex，无反向嵌套，不会死锁。
+     * 生成结束后的 pending 重试走新协程重新拿锁，不与持锁者互等。
+     */
+    private val lyfclawMergeLocks = java.util.concurrent.ConcurrentHashMap<Uuid, Mutex>()
 
     private suspend fun doMergeLyfclawMessages(
         conversationId: Uuid,
