@@ -1838,13 +1838,43 @@ class ChatService(
         // 水位统一用「Unix 秒（Double）」，候选键也是 Unix 秒。**绝不按字符串比较**：
         // 后端 createdAt 是 Unix 秒串（"1794037360.28"），本地是 ISO8601（"2026-11-07T…Z"），
         // 混比会因首字符 '1'<'2' 把「后端更旧」误判成真，导致历史一条都并不进来。
-        val watermark = parseEpochSeconds(session.state.value.config?.lyfclawSyncedAt)
-        val newest = candidates.maxOf { it.first }
+        val snapshot = session.state.value
+        val watermark = parseEpochSeconds(snapshot.config?.lyfclawSyncedAt)
+        // 同一回复可能同时由 node_update / snapshot / Bot 推送送达，时间戳还可能不同；
+        // 文本相同即视为同一消息，先做批内去重。
+        val seenBatch = HashSet<String>()
+        val deduped = candidates
+            .sortedBy { it.first }
+            .filter { (epoch, msg) ->
+                val text = normalizeMergeText(lyfclawMessageText(msg))
+                val toolIds = msg.parts.filterIsInstance<UIMessagePart.Tool>()
+                    .joinToString(",") { it.toolCallId }
+                val sig = if (text.isNotEmpty()) {
+                    "${msg.role}|$text|$toolIds"
+                } else {
+                    "${epochStr(epoch)}|${msg.role}|$toolIds"
+                }
+                seenBatch.add(sig)
+            }
+        if (deduped.isEmpty()) return
+        val newest = deduped.maxOf { it.first }
+        // 当前 user 轮次之后的 assistant 文本：后续 Snapshot 再送同一回复时不得重复追加。
+        val tailTexts = lyfclawTailAssistantTexts(snapshot)
+        fun isDuplicateOfTail(msg: UIMessage): Boolean {
+            val text = normalizeMergeText(lyfclawMessageText(msg))
+            if (text.isEmpty()) return false
+            return tailTexts.any { tail ->
+                tail == text ||
+                    (tail.length >= 12 && text.length >= 12 && (tail.contains(text) || text.contains(tail)))
+            }
+        }
         if (watermark == null) {
             // 首次校准：检查 snapshot 中是否有比本地更新的消息
             val localLastAssistantTs = localLastAssistantCreatedAt(session)
             if (localLastAssistantTs != null) {
-                val toAdd = candidates.filter { it.first > localLastAssistantTs }.sortedBy { it.first }
+                val toAdd = deduped
+                    .filter { it.first > localLastAssistantTs && !isDuplicateOfTail(it.second) }
+                    .sortedBy { it.first }
                 session.updateMetadata(
                     transform = { conv ->
                         val config = conv.config ?: return@updateMetadata conv
@@ -1875,8 +1905,23 @@ class ChatService(
             }
             return
         }
-        val toAdd = candidates.filter { it.first > watermark }.sortedBy { it.first }
-        if (toAdd.isEmpty()) return
+        val toAdd = deduped
+            .filter { it.first > watermark && !isDuplicateOfTail(it.second) }
+            .sortedBy { it.first }
+        if (toAdd.isEmpty()) {
+            // 全部是重复帧：不追加，但水位仍按服务端时间推进，避免每次 Snapshot 重扫。
+            val newSyncedAt = epochStr(maxOf(watermark, newest))
+            if (epochStr(watermark) == newSyncedAt) return
+            session.updateMetadata(
+                transform = { conv ->
+                    val config = conv.config ?: return@updateMetadata conv
+                    conv.copy(config = config.copy(lyfclawSyncedAt = newSyncedAt))
+                },
+                persist = conversationRepo::updateConversationConfig,
+                expectedIncarnation = incarnation,
+            )
+            return
+        }
         session.updateMetadata(
             transform = { conv ->
                 val config = conv.config ?: return@updateMetadata conv
@@ -1900,6 +1945,20 @@ class ChatService(
             .filter { it.role == MessageRole.ASSISTANT }
             .maxOfOrNull { it.createdAt._toInstant(TimeZone.UTC).toEpochMilliseconds() / 1000.0 }
     }
+
+    /** 当前 user 轮次之后的 assistant 文本（空白归一化），用于合并去重。 */
+    private fun lyfclawTailAssistantTexts(conv: Conversation): List<String> {
+        val nodes = conv.messageNodes
+        val lastUserIdx = nodes.indexOfLast { node -> node.messages.any { it.role == MessageRole.USER } }
+        val start = if (lastUserIdx >= 0) lastUserIdx + 1 else 0
+        return (start until nodes.size)
+            .flatMap { nodes[it].messages }
+            .filter { it.role == MessageRole.ASSISTANT }
+            .map { normalizeMergeText(lyfclawMessageText(it)) }
+            .filter { it.isNotEmpty() }
+    }
+
+    private fun normalizeMergeText(text: String): String = text.replace(Regex("\\s+"), "")
 
     /** 从全量快照 payload（`conversation.messageNodes[]`）里收集 assistant 消息候选。 */
     private fun snapshotAssistantCandidates(payload: JsonObject?): List<Pair<Double, UIMessage>> {

@@ -83,6 +83,7 @@ import me.rerere.hugeicons.stroke.Menu03
 import me.rerere.hugeicons.stroke.MessageAdd01
 import me.rerere.hugeicons.stroke.UserGroup
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.files.FilesManager
@@ -148,6 +149,11 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
         scope.launch {
             drawerState.close()
         }
+    }
+
+    // lyfclaw 模式：返回固定回主页；历史中若残留重复聊天页也一次退回。
+    BackHandler(enabled = setting.isLyfclawEnabled) {
+        if (!navController.popTo(Screen.Home)) navController.clearAndNavigate(Screen.Home)
     }
 
     // Clear input focus so popup transitions cannot reopen the keyboard.
@@ -631,7 +637,7 @@ private fun TopBar(
                 // 微信式布局：聊天页返回主页，不再有抽屉
                 IconButton(
                     onClick = {
-                        navController.popBackStack()
+                        if (!navController.popTo(Screen.Home)) navController.clearAndNavigate(Screen.Home)
                     }
                 ) {
                     Icon(HugeIcons.ArrowLeft01, stringResource(R.string.back))

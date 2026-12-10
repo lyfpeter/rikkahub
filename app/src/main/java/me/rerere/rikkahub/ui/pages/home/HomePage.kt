@@ -124,7 +124,10 @@ fun HomePage(vm: HomeVM = koinViewModel()) {
                 label = "homeTab",
             ) { tab ->
                 when (tab) {
-                    HomeTab.Chats -> ChatsTab(vm, onSelectChat = { navController.navigate(it) })
+                    HomeTab.Chats -> ChatsTab(
+                        vm,
+                        onSelectChat = { navController.navigate(it) { launchSingleTop = true } },
+                    )
                     HomeTab.Contacts -> ContactsTab(vm)
                     HomeTab.Discover -> DiscoverTab()
                     HomeTab.Me -> SettingPage()
@@ -384,7 +387,9 @@ private fun ContactsTab(vm: HomeVM) {
 
     fun openBotConversation(bot: LyfclawBot) {
         vm.selectBot(bot)
-        navController.navigate(Screen.Chat(context.getOrCreateLyfclawBotConversationId(bot.label)))
+        navController.navigate(Screen.Chat(context.getOrCreateLyfclawBotConversationId(bot.label))) {
+            launchSingleTop = true
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -431,7 +436,9 @@ private fun ContactsTab(vm: HomeVM) {
                 val members = labels.map { it to (botNameByLabel[it] ?: it) }
                 vm.createGroupConversation(
                     members = members,
-                    onCreated = { id -> navController.navigate(Screen.Chat(id.toString())) },
+                    onCreated = { id ->
+                        navController.navigate(Screen.Chat(id.toString())) { launchSingleTop = true }
+                    },
                     onError = { message -> toaster.show(message, type = ToastType.Error) },
                 )
             },

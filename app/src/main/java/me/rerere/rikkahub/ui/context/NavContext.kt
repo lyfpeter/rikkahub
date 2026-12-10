@@ -33,6 +33,16 @@ class Navigator(private val backStack: MutableList<NavKey>) {
     fun popBackStack() {
         if (backStack.size > 1) backStack.removeLastOrNull()
     }
+
+    /** 弹出 [screen] 之上的所有页面；[screen] 不在栈中时返回 false。 */
+    fun popTo(screen: Screen): Boolean {
+        val index = backStack.indexOfLast { it == screen }
+        if (index < 0) return false
+        while (backStack.size > index + 1) {
+            backStack.removeLastOrNull()
+        }
+        return true
+    }
 }
 
 class NavigateOptionsBuilder {
