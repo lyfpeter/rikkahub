@@ -533,7 +533,7 @@ private fun DiscoverTab() {
         add(DiscoverEntry(stringResource(R.string.setting_page_extensions), Screen.Extensions))
         if (settings.isLyfclawEnabled) {
             add(DiscoverEntry(stringResource(R.string.home_discover_schedule), Screen.LyfclawSchedule))
-            add(DiscoverEntry(stringResource(R.string.home_discover_workspace), Screen.LyfclawWorkspace))
+            // 工作区入口已按需求彻底移除（页面代码保留，仅去入口）
         }
         add(DiscoverEntry(stringResource(R.string.home_discover_stats), Screen.Stats))
     }
