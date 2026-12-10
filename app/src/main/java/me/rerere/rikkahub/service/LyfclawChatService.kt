@@ -14,9 +14,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -420,7 +422,13 @@ class LyfclawChatService(
         }
     }
 
-    /** 定时任务行（`GET /api/tenant/schedule/list`，归属过滤在后端）。 */
+    /** 定时任务行（`GET /api/tenant/schedule/list`，归属过滤在后端）。
+     *
+     * `enabled` 服务端是 SQLite INTEGER（0/1），**不是 JSON boolean**。按 `Boolean` 严格解码
+     * 会抛异常，而 [listScheduleTasks] 的 `runCatching.getOrNull()` 会把整行静默丢掉 →
+     * 列表恒空（web 端 JS 把 1 当真值，故只有安卓端复现）。这里用 [JsonPrimitive] 容错读取，
+     * 对外仍暴露 `enabled: Boolean`，两种形状都接受。
+     */
     @Serializable
     data class LyfclawScheduleTask(
         val id: String,
@@ -428,11 +436,14 @@ class LyfclawChatService(
         val expr: String = "",
         val message: String = "",
         @SerialName("bot_label") val botLabel: String = "",
-        val enabled: Boolean = true,
+        @SerialName("enabled") private val enabledRaw: JsonPrimitive? = null,
         @SerialName("next_run") val nextRun: Double = 0.0,
         @SerialName("run_at") val runAt: String = "",
         @SerialName("task_type") val taskType: String = "cron",
-    )
+    ) {
+        val enabled: Boolean
+            get() = enabledRaw?.booleanOrNull ?: ((enabledRaw?.intOrNull ?: 1) != 0)
+    }
 
     /** 定时任务运行记录行（`GET /api/tenant/schedule/runs`）。 */
     @Serializable
