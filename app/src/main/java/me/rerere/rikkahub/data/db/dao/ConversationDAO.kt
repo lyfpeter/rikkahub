@@ -155,6 +155,14 @@ interface ConversationDAO {
     )
     suspend fun getConversationsWithLyfclawSession(): List<ConversationConfigRow>
 
+    @Query(
+        "SELECT c.id AS id, c.update_at AS updateAt, " +
+            "(SELECT n.messages FROM message_node n WHERE n.conversation_id = c.id ORDER BY n.node_index DESC LIMIT 1) AS lastMessages, " +
+            "(SELECT n.select_index FROM message_node n WHERE n.conversation_id = c.id ORDER BY n.node_index DESC LIMIT 1) AS selectIndex " +
+            "FROM conversationentity c WHERE c.id IN (:ids)"
+    )
+    fun getConversationPreviews(ids: List<String>): Flow<List<ConversationPreviewRow>>
+
     @Query("SELECT assistant_id AS assistantId, COUNT(*) AS count FROM conversationentity GROUP BY assistant_id")
     suspend fun countByAssistant(): List<AssistantConversationCount>
 
@@ -174,3 +182,11 @@ data class ConversationDayCount(val day: String, val count: Int)
 data class ConversationConfigRow(val id: String, val config: String)
 
 data class AssistantConversationCount(val assistantId: String, val count: Int)
+
+/** 微信式会话列表预览行：会话更新时间 + 末节点消息 JSON（含分支选择）。 */
+data class ConversationPreviewRow(
+    val id: String,
+    val updateAt: Long,
+    val lastMessages: String?,
+    val selectIndex: Int?,
+)

@@ -38,6 +38,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -74,6 +75,7 @@ import me.rerere.rikkahub.ui.pages.chat.groupConversationTitle
 import me.rerere.rikkahub.ui.pages.setting.SettingPage
 import me.rerere.ui.toast.ToastType
 import org.koin.androidx.compose.koinViewModel
+import kotlin.uuid.Uuid
 
 private enum class HomeTab(val labelRes: Int, val icon: ImageVector) {
     Chats(R.string.home_tab_chats, HugeIcons.BubbleChat),
@@ -153,9 +155,31 @@ private fun ChatsTab(vm: HomeVM, onSelectChat: (Screen.Chat) -> Unit) {
     val botNameByLabel = remember(bots) {
         bots.associate { it.label to it.displayName.ifBlank { it.label } }
     }
+    // bot.label → 固定单聊窗口 id（SharedPreferences，首次访问生成并记住）
+    val windowIdByLabel = remember(bots) {
+        bots.associate { it.label to context.getOrCreateLyfclawBotConversationId(it.label) }
+    }
+
+    // 微信式预览：各固定窗口/群聊的最后一条消息 + 更新时间（响应式，落库即刷新）
+    val previewIds = remember(windowIdByLabel, groups) {
+        (windowIdByLabel.values.map { Uuid.parse(it) } + groups.map { it.id }).distinct()
+    }
+    val previews by produceState<Map<Uuid, ChatPreview>>(emptyMap(), previewIds) {
+        vm.observeChatPreviews(previewIds).collect { value = it }
+    }
+    // 按最近消息时间倒序（微信式）；无消息的窗口保持原序沉底
+    val sortedBots = remember(bots, windowIdByLabel, previews) {
+        bots.sortedByDescending { bot ->
+            windowIdByLabel[bot.label]?.let { previews[Uuid.parse(it)]?.timeMillis } ?: 0L
+        }
+    }
+    val sortedGroups = remember(groups, previews) {
+        groups.sortedByDescending { previews[it.id]?.timeMillis ?: 0L }
+    }
 
     fun openBotConversation(bot: LyfclawBot) {
-        val id = context.getOrCreateLyfclawBotConversationId(bot.label)
+        val id = windowIdByLabel[bot.label]
+            ?: context.getOrCreateLyfclawBotConversationId(bot.label)
         if (bot.label != settings.lyfclawBotLabel) {
             vm.selectBot(bot)
         }
@@ -185,12 +209,16 @@ private fun ChatsTab(vm: HomeVM, onSelectChat: (Screen.Chat) -> Unit) {
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    // 单聊：每个 bot 一个固定窗口
-                    items(bots, key = { "bot:${it.label}" }) { bot ->
+                    // 单聊：每个 bot 一个固定窗口，微信式显示最后一条消息与时间
+                    items(sortedBots, key = { "bot:${it.label}" }) { bot ->
+                        val windowId = windowIdByLabel.getValue(bot.label)
+                        val preview = previews[Uuid.parse(windowId)]
                         ConversationRow(
                             title = bot.displayName.ifBlank { bot.label },
+                            subtitle = preview?.text,
+                            timeText = preview?.timeMillis?.let { formatChatTime(it) },
                             selected = bot.label == currentBotLabel && groups.none {
-                                it.id.toString() == context.getOrCreateLyfclawBotConversationId(bot.label)
+                                it.id.toString() == windowId
                             },
                             onClick = { openBotConversation(bot) },
                         )
@@ -199,9 +227,12 @@ private fun ChatsTab(vm: HomeVM, onSelectChat: (Screen.Chat) -> Unit) {
                     if (groups.isNotEmpty()) {
                         item(key = "group-header") { SectionHeader(stringResource(R.string.lyfclaw_drawer_groups)) }
                     }
-                    items(groups, key = { "group:${it.id}" }) { group ->
+                    items(sortedGroups, key = { "group:${it.id}" }) { group ->
+                        val preview = previews[group.id]
                         GroupRow(
                             title = groupConversationTitle(group, botNameByLabel),
+                            subtitle = preview?.text,
+                            timeText = preview?.timeMillis?.let { formatChatTime(it) },
                             onClick = { onSelectChat(Screen.Chat(group.id.toString())) },
                             onRename = {
                                 groupToRename = group
@@ -277,6 +308,8 @@ private fun ConversationRow(
     title: String,
     selected: Boolean,
     onClick: () -> Unit,
+    subtitle: String? = null,
+    timeText: String? = null,
 ) {
     Surface(
         onClick = onClick,
@@ -296,12 +329,33 @@ private fun ConversationRow(
                 value = Avatar.Dummy,
                 modifier = Modifier.size(44.dp),
             )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (timeText != null) {
+                Text(
+                    text = timeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -312,6 +366,8 @@ private fun GroupRow(
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    subtitle: String? = null,
+    timeText: String? = null,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     Box(
@@ -336,12 +392,33 @@ private fun GroupRow(
                 modifier = Modifier.size(24.dp),
                 tint = MaterialTheme.colorScheme.primary,
             )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (timeText != null) {
+                Text(
+                    text = timeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         DropdownMenu(
             expanded = showMenu,
@@ -501,6 +578,20 @@ private fun DiscoverTab() {
 }
 
 private data class DiscoverEntry(val title: String, val screen: Screen)
+
+/** 微信式会话时间：今天 HH:mm，昨天「昨天」，今年 M月d日，更早 yyyy年M月d日。 */
+private fun formatChatTime(millis: Long): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val dateTime = java.time.Instant.ofEpochMilli(millis).atZone(zone)
+    val today = java.time.LocalDate.now(zone)
+    val date = dateTime.toLocalDate()
+    return when {
+        date == today -> String.format("%02d:%02d", dateTime.hour, dateTime.minute)
+        date == today.minusDays(1) -> "昨天"
+        date.year == today.year -> "${date.monthValue}月${date.dayOfMonth}日"
+        else -> "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
+    }
+}
 
 /** LocalSettings 的便捷读取（RouteActivity 顶层提供）。 */
 @Composable

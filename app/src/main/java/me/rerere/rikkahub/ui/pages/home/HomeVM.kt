@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -10,6 +11,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.repository.ConversationRepository
@@ -55,6 +58,35 @@ class HomeVM(
     val groupConversations: StateFlow<List<Conversation>> = assistantIdFlow
         .flatMapLatest { conversationRepo.getGroupConversationsOfAssistant(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * 微信式会话列表预览：会话 id → 最后一条消息文本 + 最近更新时间。
+     * 响应式流，聊天落库后自动刷新；由 UI 层传入固定窗口/群聊 id 集合。
+     */
+    fun observeChatPreviews(ids: List<Uuid>): Flow<Map<Uuid, ChatPreview>> =
+        conversationRepo.observeConversationPreviews(ids).map { previews ->
+            previews.associate { preview ->
+                preview.id to ChatPreview(
+                    text = previewText(preview.lastMessage),
+                    timeMillis = preview.updateAt,
+                )
+            }
+        }
+
+    /** 预览文本：正文压成单行；无正文时按附件/工具类型给占位文案。 */
+    private fun previewText(message: UIMessage?): String {
+        if (message == null) return ""
+        val text = message.toText().trim().replace(Regex("\\s+"), " ")
+        if (text.isNotEmpty()) return text
+        return when {
+            message.hasPart<UIMessagePart.Image>() -> "[图片]"
+            message.hasPart<UIMessagePart.Video>() -> "[视频]"
+            message.hasPart<UIMessagePart.Audio>() -> "[语音]"
+            message.hasPart<UIMessagePart.Document>() -> "[文件]"
+            message.getTools().isNotEmpty() -> "[工具调用]"
+            else -> ""
+        }
+    }
 
     init {
         fetchBots()
@@ -170,3 +202,6 @@ class HomeVM(
         }
     }
 }
+
+/** 会话列表行预览：最后一条消息文本（单行）+ 最近更新时间（epoch 毫秒）。 */
+data class ChatPreview(val text: String, val timeMillis: Long)

@@ -10,6 +10,7 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
@@ -74,6 +75,28 @@ class ConversationRepository(
                     // SQL LIKE 是粗筛；历史 config 可能有空白/换行，这里按结构再过滤一遍
                     .filter { it.config?.groupMemberBotLabels.orEmpty().isNotEmpty() }
             }
+    }
+
+    /**
+     * 微信式会话列表预览：每个会话的更新时间 + 末节点当前分支的最后一条消息。
+     * 单条 SQL 带出全部 id，Room 对 conversationentity / message_node 两表都响应式失效，
+     * 聊天落库后列表自动刷新；不加载全量节点，长会话也无写放大。
+     */
+    fun observeConversationPreviews(ids: List<Uuid>): Flow<List<ConversationPreview>> {
+        if (ids.isEmpty()) return flowOf(emptyList())
+        return conversationDAO.getConversationPreviews(ids.map { it.toString() }).map { rows ->
+            rows.map { row ->
+                val messages = row.lastMessages
+                    ?.let { runCatching { JsonInstant.decodeFromString<List<UIMessage>>(it) }.getOrNull() }
+                    .orEmpty()
+                val selected = messages.getOrNull(row.selectIndex ?: 0) ?: messages.lastOrNull()
+                ConversationPreview(
+                    id = Uuid.parse(row.id),
+                    updateAt = row.updateAt,
+                    lastMessage = selected,
+                )
+            }
+        }
     }
 
     suspend fun getTitlesOfAssistant(assistantId: Uuid): Set<String> =
@@ -609,4 +632,11 @@ data class LightConversationEntity(
 data class ConversationPageResult(
     val items: List<Conversation>,
     val nextOffset: Int?,
+)
+
+/** 会话列表预览：更新时间（epoch 毫秒）+ 末节点当前分支消息（可能为 null）。 */
+data class ConversationPreview(
+    val id: Uuid,
+    val updateAt: Long,
+    val lastMessage: UIMessage?,
 )
