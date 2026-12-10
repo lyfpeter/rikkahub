@@ -690,6 +690,7 @@ sealed interface Screen : NavKey {
     data object LyfclawWorkspace : Screen
 
     /** 「点子」：仓库 docs/ 文档查看（只读）。 */
+    @Serializable
     data object LyfclawDocs : Screen
 
     /** 定时任务面（2026-12-07 三轮对比 P1）：列表 + 启停 + run 历史。 */
