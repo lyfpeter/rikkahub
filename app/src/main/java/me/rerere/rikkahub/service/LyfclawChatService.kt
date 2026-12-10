@@ -692,6 +692,63 @@ class LyfclawChatService(
         }
     }
 
+    /** 仓库文档元数据行（`GET /api/tenant/docs`，安卓「点子」文档查看数据源）。 */
+    @Serializable
+    data class LyfclawDocInfo(
+        val name: String,
+        val dir: String = "",
+        val title: String = "",
+        val size: Long = 0,
+        val modified: String = "",
+    )
+
+    /** 列仓库 docs/ 下全部 .md 元数据（只读、平台共享；后端递归扫描，路径遍历防护在服务端）。 */
+    suspend fun listDocs(): List<LyfclawDocInfo> = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/docs")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("List docs failed: ${resp.code} $body")
+            val arr = json.parseToJsonElement(body).jsonObject["docs"] as? JsonArray
+            arr?.mapNotNull { el ->
+                runCatching {
+                    json.decodeFromString(LyfclawDocInfo.serializer(), el.toString())
+                }.getOrNull()
+            } ?: emptyList()
+        }
+    }
+
+    /**
+     * 读一篇仓库文档内容（`GET /api/tenant/docs/{name}`）。
+     * name 为相对 docs/ 的 POSIX 路径（可含子目录）；逐段编码、保留 "/" 作路径分隔（与 web 同契约）。
+     */
+    suspend fun readDoc(name: String): String = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+
+        val encodedName = name.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8") }
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/docs/$encodedName")
+            .get()
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("Read doc failed: ${resp.code} $body")
+            json.parseToJsonElement(body).jsonObject["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        }
+    }
+
     /** 服务端一个活跃登录会话（设备管理页数据源）。 */
     @Serializable
     data class LyfclawDeviceSession(

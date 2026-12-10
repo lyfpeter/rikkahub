@@ -533,8 +533,8 @@ private fun DiscoverTab() {
         add(DiscoverEntry(stringResource(R.string.setting_page_extensions), Screen.Extensions))
         if (settings.isLyfclawEnabled) {
             add(DiscoverEntry(stringResource(R.string.home_discover_schedule), Screen.LyfclawSchedule))
-            // 「点子」= 文档查看入口，复用只读工作区浏览页（目录树 + 文本预览）
-            add(DiscoverEntry("点子", Screen.LyfclawWorkspace))
+            // 「点子」= 代码仓 docs/ 文档查看（/api/tenant/docs*，Markdown 渲染）
+            add(DiscoverEntry("点子", Screen.LyfclawDocs))
         }
         add(DiscoverEntry(stringResource(R.string.home_discover_stats), Screen.Stats))
     }

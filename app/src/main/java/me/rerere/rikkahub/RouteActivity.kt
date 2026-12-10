@@ -105,6 +105,7 @@ import me.rerere.rikkahub.ui.pages.webview.WebViewPage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawLoginPage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawRegisterPage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawAccountPage
+import me.rerere.rikkahub.ui.pages.auth.LyfclawDocsPage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawSchedulePage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawWorkspacePage
 import me.rerere.rikkahub.ui.pages.auth.LyfclawForgotPasswordPage
@@ -514,6 +515,12 @@ class RouteActivity : ComponentActivity() {
                                 )
                             }
 
+                            entry<Screen.LyfclawDocs> {
+                                LyfclawDocsPage(
+                                    onBack = { backStack.removeLastOrNull() },
+                                )
+                            }
+
                             entry<Screen.LyfclawSchedule> {
                                 LyfclawSchedulePage(
                                     onBack = { backStack.removeLastOrNull() },
@@ -681,6 +688,9 @@ sealed interface Screen : NavKey {
     /** 会话工作区只读浏览（2026-12-07 Top5 之 ⑤）：当前 bot 的工作区文件树 → 文本预览。 */
     @Serializable
     data object LyfclawWorkspace : Screen
+
+    /** 「点子」：仓库 docs/ 文档查看（只读）。 */
+    data object LyfclawDocs : Screen
 
     /** 定时任务面（2026-12-07 三轮对比 P1）：列表 + 启停 + run 历史。 */
     @Serializable
