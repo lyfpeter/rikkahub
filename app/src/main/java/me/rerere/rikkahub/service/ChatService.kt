@@ -1386,6 +1386,25 @@ class ChatService(
     private fun lyfclawMessageText(msg: UIMessage): String =
         msg.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
 
+    /** 消息是否有可渲染内容：空正文的占位行（runner 逐迭代 flush 出来的空 assistant 行）不算。 */
+    private fun lyfclawPartsMeaningful(parts: List<UIMessagePart>): Boolean = parts.any { part ->
+        when (part) {
+            is UIMessagePart.Text -> part.text.isNotBlank()
+            else -> true
+        }
+    }
+
+    /** 媒体 part 的稳定签名（type + url），用于同一媒体经 node_update/snapshot 多路送达时去重。 */
+    private fun lyfclawMediaSignature(parts: List<UIMessagePart>): String = parts.mapNotNull { part ->
+        when (part) {
+            is UIMessagePart.Image -> "image:${part.url}"
+            is UIMessagePart.Video -> "video:${part.url}"
+            is UIMessagePart.Audio -> "audio:${part.url}"
+            is UIMessagePart.Document -> "document:${part.url}"
+            else -> null
+        }
+    }.sorted().joinToString("|")
+
     /**
      * 服务端快照里是否已经包含本地最后一条 assistant 回复。
      * 没有包含 = 快照滞后（刚在本机产生的回复还没落服务端），此时不能整段替换。
@@ -1488,7 +1507,7 @@ class ChatService(
                 val parts = msg["parts"]?.jsonArray
                     ?.mapNotNull { (it as? JsonObject)?.let(::mapLyfclawPart) }
                     ?: continue
-                if (parts.isEmpty()) continue
+                if (!lyfclawPartsMeaningful(parts)) continue
                 val epoch = parseEpochSeconds(msg["createdAt"]?.jsonPrimitive?.contentOrNull)
                     ?: continue
                 val createdAt = kotlinx.datetime.Instant.fromEpochMilliseconds((epoch * 1000).toLong())
@@ -1904,26 +1923,45 @@ class ChatService(
         val snapshot = session.state.value
         val watermark = parseEpochSeconds(snapshot.config?.lyfclawSyncedAt)
         // 同一回复可能同时由 node_update / snapshot / Bot 推送送达，时间戳还可能不同；
-        // 文本相同即视为同一消息，先做批内去重。
+        // 文本/媒体相同即视为同一消息，先做批内去重。
         val seenBatch = HashSet<String>()
         val deduped = candidates
+            .filter { (_, msg) -> lyfclawPartsMeaningful(msg.parts) }
             .sortedBy { it.first }
             .filter { (epoch, msg) ->
                 val text = normalizeMergeText(lyfclawMessageText(msg))
                 val toolIds = msg.parts.filterIsInstance<UIMessagePart.Tool>()
                     .joinToString(",") { it.toolCallId }
-                val sig = if (text.isNotEmpty()) {
-                    "${msg.role}|$text|$toolIds"
-                } else {
-                    "${epochStr(epoch)}|${msg.role}|$toolIds"
+                val mediaSig = lyfclawMediaSignature(msg.parts)
+                val sig = when {
+                    text.isNotEmpty() -> "${msg.role}|$text|$toolIds|$mediaSig"
+                    mediaSig.isNotEmpty() -> "${msg.role}|$mediaSig|$toolIds"
+                    else -> "${epochStr(epoch)}|${msg.role}|$toolIds"
                 }
                 seenBatch.add(sig)
             }
-        if (deduped.isEmpty()) return
-        val newest = deduped.maxOf { it.first }
-        // 当前 user 轮次之后的 assistant 文本：后续 Snapshot 再送同一回复时不得重复追加。
+        // runner 会把同一轮写成多条 assistant 行（逐迭代段 + 一条完整累积行：
+        // 652/653 ⊂ 661、662/663 ⊂ 664）。逐条追加会把视频和正文拆成多条气泡；
+        // 这里丢掉被同批更长正文完全覆盖的**纯文本**候选（带媒体/工具的行保留，
+        // 媒体重复由上面的签名与尾段媒体比对兜住）。
+        val collapsed = deduped.filterNot { (_, msg) ->
+            val text = normalizeMergeText(lyfclawMessageText(msg))
+            if (text.isEmpty() || msg.parts.any { it !is UIMessagePart.Text }) return@filterNot false
+            deduped.any { (_, other) ->
+                other !== msg && run {
+                    val otherText = normalizeMergeText(lyfclawMessageText(other))
+                    otherText.length > text.length && otherText.contains(text)
+                }
+            }
+        }
+        if (collapsed.isEmpty()) return
+        val newest = collapsed.maxOf { it.first }
+        // 当前 user 轮次之后的 assistant 文本/媒体：后续 Snapshot 再送同一回复时不得重复追加。
         val tailTexts = lyfclawTailAssistantTexts(snapshot)
+        val tailMediaSigs = lyfclawTailAssistantMediaSignatures(snapshot)
         fun isDuplicateOfTail(msg: UIMessage): Boolean {
+            val mediaSig = lyfclawMediaSignature(msg.parts)
+            if (mediaSig.isNotEmpty() && mediaSig in tailMediaSigs) return true
             val text = normalizeMergeText(lyfclawMessageText(msg))
             if (text.isEmpty()) return false
             return tailTexts.any { tail -> isSameLyfclawText(tail, text) }
@@ -1932,7 +1970,7 @@ class ChatService(
             // 首次校准：检查 snapshot 中是否有比本地更新的消息
             val localLastAssistantTs = localLastAssistantCreatedAt(session)
             if (localLastAssistantTs != null) {
-                val toAdd = deduped
+                val toAdd = collapsed
                     .filter { it.first > localLastAssistantTs && !isDuplicateOfTail(it.second) }
                     .sortedBy { it.first }
                 session.updateMetadata(
@@ -1965,7 +2003,7 @@ class ChatService(
             }
             return
         }
-        val toAdd = deduped
+        val toAdd = collapsed
             .filter { it.first > watermark && !isDuplicateOfTail(it.second) }
             .sortedBy { it.first }
         if (toAdd.isEmpty()) {
@@ -2018,6 +2056,18 @@ class ChatService(
             .filter { it.isNotEmpty() }
     }
 
+    /** 当前 user 轮次之后 assistant 消息里的媒体签名（同一 URL 视为同一条媒体）。 */
+    private fun lyfclawTailAssistantMediaSignatures(conv: Conversation): Set<String> {
+        val nodes = conv.messageNodes
+        val lastUserIdx = nodes.indexOfLast { node -> node.messages.any { it.role == MessageRole.USER } }
+        val start = if (lastUserIdx >= 0) lastUserIdx + 1 else 0
+        return (start until nodes.size)
+            .flatMap { nodes[it].messages }
+            .filter { it.role == MessageRole.ASSISTANT }
+            .mapNotNull { lyfclawMediaSignature(it.parts).takeIf { sig -> sig.isNotEmpty() } }
+            .toSet()
+    }
+
     // 归一化与同一性判定的**单一实现**在 LyfclawMergeText（纯函数，可 JVM 单测）。
     // 这里只做委托，禁止在此另写一份口径 —— 口径分裂正是 2026-12-10 重复累积事故的根因。
     private fun normalizeMergeText(text: String): String = LyfclawMergeText.normalize(text)
@@ -2042,7 +2092,7 @@ class ChatService(
             val parts = msg["parts"]?.jsonArray
                 ?.mapNotNull { (it as? JsonObject)?.let(::mapLyfclawPart) }
                 ?: return@mapNotNull null
-            if (parts.isEmpty()) return@mapNotNull null
+            if (!lyfclawPartsMeaningful(parts)) return@mapNotNull null
             val epoch = parseEpochSeconds(msg["createdAt"]?.jsonPrimitive?.contentOrNull)
                 ?: return@mapNotNull null
             // 把后端时间落进消息本体（否则默认成「现在」，排序/水位全乱）
