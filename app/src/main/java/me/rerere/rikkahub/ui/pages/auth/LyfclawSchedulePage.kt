@@ -20,13 +20,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -72,6 +73,13 @@ fun LyfclawSchedulePage(
     var deleteFor by remember { mutableStateOf<LyfclawScheduleTask?>(null) }
     var busy by remember { mutableStateOf(false) }
     var snack by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(snack) {
+        val message = snack ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        snack = null
+    }
 
     val tasks by produceState(
         initialValue = null as List<LyfclawScheduleTask>?,
@@ -94,7 +102,7 @@ fun LyfclawSchedulePage(
                 },
             )
         },
-        snackbarHost = { snack?.let { SnackbarHost { Snackbar(it) } } },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { padding ->
         when {
             tasks == null -> Column(
