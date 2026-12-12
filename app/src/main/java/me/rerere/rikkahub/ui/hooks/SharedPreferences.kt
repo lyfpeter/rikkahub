@@ -101,6 +101,23 @@ fun Context.getOrCreateLyfclawBotConversationId(botLabel: String): String {
     return id
 }
 
+/**
+ * 已创建过的全部 lyfclaw bot 固定窗口映射（botLabel → 本地会话 id）。
+ * 只枚举已存在的键（不创建）；启动时预取各窗口的历史用（离线缓存，M1）。
+ */
+fun Context.listLyfclawBotConversationIds(): Map<String, String> {
+    val prefs = getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE)
+    val out = LinkedHashMap<String, String>()
+    for (key in prefs.all.keys) {
+        if (!key.startsWith("lyfclaw_bot_conversation:")) continue
+        val label = key.removePrefix("lyfclaw_bot_conversation:")
+        if (label.isBlank()) continue
+        val id = prefs.getString(key, null) ?: continue
+        out[label] = id
+    }
+    return out
+}
+
 fun SharedPreferences.getStringFlowForKey(keyForString: String, defaultValue: String? = null) =
     callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->

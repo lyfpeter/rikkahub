@@ -839,6 +839,7 @@ class ChatService(
                         // 发送流内不下发审批事件（走订阅流通道），防御兼容
                     }
                     is LyfclawSseEvent.SessionUpdated -> Unit
+                    is LyfclawSseEvent.Keepalive -> Unit // 心跳已用于流内断流归因，UI 无需渲染
                 }
             }
             // lyfclaw 后端不跑本地工具审批，这一轮到此结束
@@ -966,6 +967,7 @@ class ChatService(
                     is LyfclawSseEvent.Snapshot -> Unit
                     is LyfclawSseEvent.Approval -> Unit
                     is LyfclawSseEvent.SessionUpdated -> Unit
+                    is LyfclawSseEvent.Keepalive -> Unit // 心跳无渲染语义，仅保活信号
                 }
             }
             session.flush()
@@ -2387,6 +2389,38 @@ class ChatService(
         for (s in summaries) {
             runCatching { svc.deleteSession(s.id, s.botLabel.ifBlank { botLabel }) }
                 .onFailure { Log.w(TAG, "deleteLyfclawServerSessions: ${s.id} failed: ${it.message}") }
+        }
+    }
+
+    /**
+     * App 启动时预取各 bot 固定窗口的后端历史（M1 离线缓存，2026-12-13）。
+     *
+     * 此前历史只在**打开会话**时合并（[syncLyfclawBotHistory]），从未打开过的窗口
+     * 冷启动无网时预览为空、进会话也只见预设消息——预取一轮后历史随会话落库，
+     * 主页预览与离线浏览都直接读 Room，无网可用。每 bot 只补一次：
+     * `lyfclawHistoryImported` 防重复导入；失败静默（下次打开会话仍会补）。
+     */
+    suspend fun prefetchLyfclawWindowHistories(
+        windows: Map<String, String>,
+    ) {
+        if (windows.isEmpty()) return
+        val settings = settingsStore.awaitLoaded()
+        if (!settings.isLyfclawLoggedIn) return
+        for ((botLabel, convIdStr) in windows) {
+            val conversationId = runCatching { Uuid.parse(convIdStr) }.getOrNull() ?: continue
+            // 群窗口（曾被就地转群）不合并 1:1 历史
+            val groupConfig = runCatching {
+                withLoadedSession(conversationId, createIfMissing = false) { it.state.value.config }
+            }.getOrNull()
+                ?: withContext(Dispatchers.IO) { conversationRepo.getConversationById(conversationId)?.config }
+            if (!groupConfig?.groupMemberBotLabels.isNullOrEmpty()) continue
+            // 已导入过历史（打开过会话）的窗口不重复拉
+            if (groupConfig?.lyfclawHistoryImported == true) continue
+            // 从未打开过的窗口先按「用户点开」同路径初始化内存会话（空会话不落库、
+            // idle 自动回收），syncLyfclawBotHistory 内部 createIfMissing=false 才不抛
+            withLoadedSession(conversationId) { }
+            runCatching { syncLyfclawBotHistory(conversationId, botLabel) }
+                .onFailure { Log.w(TAG, "prefetchLyfclawWindowHistories: $botLabel failed: ${it.message}") }
         }
     }
 

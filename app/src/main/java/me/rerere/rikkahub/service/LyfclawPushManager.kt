@@ -21,6 +21,7 @@ import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.ui.hooks.getOrCreateLyfclawBotConversationId
+import me.rerere.rikkahub.ui.hooks.listLyfclawBotConversationIds
 
 private const val TAG = "LyfclawPushMgr"
 
@@ -66,11 +67,17 @@ class LyfclawPushManager(
             lastLyfclawToken = settings.lyfclawToken
             if (!settings.isLyfclawLoggedIn) return@launch
 
-            // 历史不再在启动时导入/回填：每个 bot 只保留一个对话窗口，
-            // 打开该对话时由 ChatService.syncLyfclawBotHistory 把该 bot 的后端历史合并进来。
+            // 历史不在启动时全量回填：每个 bot 只保留一个对话窗口，
+            // 打开该对话时由 ChatService.syncLyfclawBotHistory 把该 bot 的后端历史合并进来；
+            // 但「从未打开过」的窗口要预取一次（M1 离线缓存），否则冷启动无网时预览空。
 
             // App 启动时检查积压消息
             checkPendingMessages()
+
+            // 预取未导入过历史的固定窗口（每 bot 一次，lyfclawHistoryImported 防重复）
+            runCatching {
+                chatService.prefetchLyfclawWindowHistories(context.listLyfclawBotConversationIds())
+            }.onFailure { Log.w(TAG, "prefetchLyfclawWindowHistories failed: ${it.message}") }
 
             // 始终启动 bot 级订阅（不依赖 lyfclawBackgroundPush 开关——bot 订阅更轻量）
             refreshBotSubscriptions()

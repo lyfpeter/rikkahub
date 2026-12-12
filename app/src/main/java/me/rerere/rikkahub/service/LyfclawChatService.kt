@@ -142,6 +142,14 @@ class LyfclawChatService(
         isLenient = true
     }
 
+    companion object {
+        /**
+         * 服务端 keepalive comment 帧的发送间隔（`: keepalive`，直聊/订阅两条流都发）。
+         * 超过该间隔未收到任何活动 ⇒ 判定链路已断（假挂断），见 [streamSse] 的断流归因。
+         */
+        const val KEEPALIVE_EXPECTED_INTERVAL_MS = 30_000L
+    }
+
     /**
      * 创建 bot（POST /api/tenant/bots）。
      *
@@ -1317,13 +1325,21 @@ class LyfclawChatService(
                 try {
                     var currentEvent = ""
                     val dataBuilder = StringBuilder()
+                    // M2 活性追踪：任何真实事件/心跳都刷新（服务端每 30s 一条 keepalive）。
+                    // catch 里据此归因：断流前静默远超 keepalive 间隔 = 弱网「假挂断」
+                    // （OkHttp readTimeout 10min 才掐），而非服务端活跃中出错。
+                    var lastActivityAt = System.currentTimeMillis()
 
                     while (!source.exhausted()) {
                         val line = source.readUtf8Line() ?: break
 
                         when {
-                            // SSE comment / keepalive — ignore
-                            line.startsWith(":") -> continue
+                            // SSE comment / keepalive —— 连接活性信号（M2：非静默丢弃，
+                            // 上报 Keepalive 供 UI 判「连接活着但静默」vs「假挂断」）
+                            line.startsWith(":") -> {
+                                lastActivityAt = System.currentTimeMillis()
+                                trySend(LyfclawSseEvent.Keepalive)
+                            }
 
                             line.startsWith("event: ") -> {
                                 currentEvent = line.removePrefix("event: ").trim()
@@ -1338,6 +1354,7 @@ class LyfclawChatService(
                                 // 空行 = 事件边界
                                 val data = dataBuilder.toString().trim()
                                 if (data.isNotBlank()) {
+                                    lastActivityAt = System.currentTimeMillis()
                                     val event =
                                         parseSseEvent(currentEvent.ifBlank {
                                             data.substringBefore("\"type\":\"", "").let {
@@ -1354,7 +1371,13 @@ class LyfclawChatService(
                     }
                 } catch (e: Exception) {
                     if (!isClosedForSend) {
-                        trySend(LyfclawSseEvent.Error(e.message ?: "SSE parse error"))
+                        // M2 断流归因：距最后一次活动（事件或 keepalive）远超心跳间隔，
+                        // 说明链路早断了、OkHttp 直到 readTimeout 才报错 → 提示可重试的假挂断
+                        val silentMillis = System.currentTimeMillis() - lastActivityAt
+                        val stalledNote = if (silentMillis > KEEPALIVE_EXPECTED_INTERVAL_MS) {
+                            " (连接已静默 ${silentMillis / 1000}s，疑似网络中断，请重试)"
+                        } else ""
+                        trySend(LyfclawSseEvent.Error((e.message ?: "SSE parse error") + stalledNote))
                     }
                 } finally {
                     response.close()
@@ -1559,6 +1582,13 @@ sealed class LyfclawSseEvent {
      * 跳号（差 ≥2 / 回退）→ 拉全量快照对齐（[ChatService.applyRemoteUpdate]）。
      */
     data class SessionUpdated(val sessionId: String, val rev: Long) : LyfclawSseEvent()
+
+    /**
+     * SSE 心跳 comment 帧（服务端 `: keepalive`，直聊/订阅两条流都发）。
+     * M2：此前被静默丢弃——连接活着但 UI 无从得知，弱网「假挂断」不可判。
+     * 收到 = 链路通畅（即使无业务事件）；上层据此刷新「连接存活」状态。
+     */
+    data object Keepalive : LyfclawSseEvent()
 
     /**
      * 群聊发言人边界：其后到下一个 Speaker 之前的所有 delta/node_update 都属于该 bot。
