@@ -1,0 +1,25 @@
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_38bac6e3a86f4c::t_2a225110ff15a7 1841-1870,1875-1877,1908-1924,1949-1962
+app/src/main/java/me/rerere/rikkahub/ui/context/NavContext.kt
+  s_38bac6e3a86f4c::t_d89c5a65aa77c3 36-45
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
+  s_38bac6e3a86f4c::t_e0053df7412ea4 86,154-158,640
+app/src/main/java/me/rerere/rikkahub/ui/pages/home/HomePage.kt
+  s_38bac6e3a86f4c::t_c5d8d16b0e1e87 127-130,390-392,439-441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "b3dc73df7fb389d4ff13a8ce109c01d4d16aadda",
+  "prompts": {},
+  "sessions": {
+    "s_38bac6e3a86f4c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25bf7-ad47-7583-ac5a-d9ffb50e0566",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
