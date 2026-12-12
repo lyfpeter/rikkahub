@@ -342,6 +342,181 @@ class LyfclawChatService(
         }
     }
 
+    // ── 会话写操作族（sessions 工作项轮 R18：archive/fork/title/delete/truncate）──
+
+    /** 会话写操作共用的 POST 执行器（Bearer 之外的样板收拢在此）。 */
+    private suspend fun postSessionAction(
+        sessionId: String,
+        action: String,
+        payload: JsonObject,
+        errorLabel: String,
+    ): JsonObject = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/sessions/$encoded/$action")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("$errorLabel failed: ${resp.code} $body")
+            json.parseToJsonElement(body).jsonObject
+        }
+    }
+
+    /** 归档 / 取消归档（软标记，幂等；服务端 bump rev，订阅流自动回拉）。 */
+    suspend fun archiveSession(sessionId: String, botLabel: String, archived: Boolean) {
+        postSessionAction(
+            sessionId, "archive",
+            buildJsonObject {
+                put("bot_label", botLabel)
+                put("archived", archived)
+            },
+            "Archive session",
+        )
+    }
+
+    /** fork 出新会话（复制活动消息链）；返回新会话 id。 */
+    suspend fun forkSession(sessionId: String, botLabel: String): String {
+        val resp = postSessionAction(
+            sessionId, "fork",
+            buildJsonObject { put("bot_label", botLabel) },
+            "Fork session",
+        )
+        return resp["session_id"]?.jsonPrimitive?.contentOrNull
+            ?: throw Exception("Fork session: no session_id in response")
+    }
+
+    /** 重命名会话（`title=\"\"` 清除自定义标题）；返回服务端规整后的标题。 */
+    suspend fun setSessionTitle(sessionId: String, botLabel: String, title: String): String {
+        val resp = postSessionAction(
+            sessionId, "title",
+            buildJsonObject {
+                put("bot_label", botLabel)
+                put("title", title)
+            },
+            "Rename session",
+        )
+        return resp["title"]?.jsonPrimitive?.contentOrNull ?: title
+    }
+
+    /** 硬删除会话（不可恢复；服务端要求 confirm=true，会话运行中 409）。 */
+    suspend fun deleteSession(sessionId: String, botLabel: String) {
+        postSessionAction(
+            sessionId, "delete",
+            buildJsonObject {
+                put("bot_label", botLabel)
+                put("confirm", true)
+            },
+            "Delete session",
+        )
+    }
+
+    /** 截断会话（软删 fromMessageId 起的消息）。首条消息不可截断（服务端 400）。 */
+    suspend fun truncateSession(sessionId: String, botLabel: String, fromMessageId: Long) {
+        postSessionAction(
+            sessionId, "truncate",
+            buildJsonObject {
+                put("bot_label", botLabel)
+                put("from_message_id", fromMessageId)
+            },
+            "Truncate session",
+        )
+    }
+
+    // ── 定时任务增删改（R18：create/update/remove；list/toggle/runs 已有）──
+
+    /** 创建定时任务（服务端归属校验 + tenant/owner 戳）。`cronExpr` 与 `runAt` 二选一。 */
+    suspend fun createScheduleTask(
+        botLabel: String,
+        message: String,
+        cronExpr: String = "",
+        runAt: String = "",
+        name: String = "",
+        taskType: String = "cron",
+    ): JsonObject = withContext(Dispatchers.IO) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val payload = buildJsonObject {
+            put("bot_label", botLabel)
+            put("message", message)
+            put("cron_expr", cronExpr)
+            put("run_at", runAt)
+            put("task_type", taskType)
+            put("name", name)
+        }
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/schedule/create")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception("Create schedule failed: ${resp.code} $body")
+            json.parseToJsonElement(body).jsonObject
+        }
+    }
+
+    /** 更新己属定时任务（字段全可选，null = 不改）。 */
+    suspend fun updateScheduleTask(
+        taskId: String,
+        message: String? = null,
+        cronExpr: String? = null,
+        runAt: String? = null,
+        name: String? = null,
+        enabled: Boolean? = null,
+    ) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val payload = buildJsonObject {
+            put("task_id", taskId)
+            message?.let { put("message", it) }
+            cronExpr?.let { put("cron_expr", it) }
+            runAt?.let { put("run_at", it) }
+            name?.let { put("name", it) }
+            enabled?.let { put("enabled", it) }
+        }
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/schedule/update")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        withContext(Dispatchers.IO) {
+            okHttpClient.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw Exception("Update schedule failed: ${resp.code} $body")
+            }
+        }
+    }
+
+    /** 删除己属定时任务（不可恢复）。 */
+    suspend fun removeScheduleTask(taskId: String) {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val payload = buildJsonObject { put("task_id", taskId) }
+        val request = Request.Builder()
+            .url("$baseUrl/api/tenant/schedule/remove")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        withContext(Dispatchers.IO) {
+            okHttpClient.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw Exception("Remove schedule failed: ${resp.code} $body")
+            }
+        }
+    }
+
     /** 工作区可 `@` 引用的文件条目（`GET /api/tenant/chat/direct/files`）。 */
     @Serializable
     data class LyfclawWorkspaceFile(

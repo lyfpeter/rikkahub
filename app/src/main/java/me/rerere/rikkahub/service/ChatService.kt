@@ -2350,8 +2350,15 @@ class ChatService(
     /**
      * 删除会话：停掉生成后在会话的写锁内删库，内存换成一个还没落过库的新会话。
      * 还停在这个会话上的页面看到的是空会话，之后再发消息会新建记录，不会写回已删除的那条。
+     *
+     * lyfclaw 模式（R18）：本地删的同时把该对话对应的服务端会话一并硬删——
+     * 此前只删本地，下次 sync 又把服务端历史拉回来，用户视角"删不掉"。
+     * 服务端删除失败不阻断本地删除（下次 sync 仍会拉回，可重删）。
      */
     suspend fun deleteConversation(conversationId: Uuid) {
+        // lyfclaw：先删服务端会话（需要 bot 配置；本地会话还没删，取得到）
+        runCatching { deleteLyfclawServerSessions() }
+            .onFailure { Log.w(TAG, "deleteConversation: server sessions delete failed: ${it.message}") }
         // 通知后台推送管理器清理该会话的 SSE 订阅
         lazyPushManager?.value?.onConversationDeleted(conversationId)
         val session = sessionManager.getOrCreate(conversationId)
@@ -2362,6 +2369,25 @@ class ChatService(
             previous?.let { filesManager.deleteChatFiles(it.files) }
         }
         sessionManager.removeIfIdle(session)
+    }
+
+    /**
+     * 把当前 lyfclaw bot 的服务端会话全部删除（lyfclaw 模式；未启用/解析失败静默跳过）。
+     * 一个本地对话窗口对应服务端同 bot 的全部会话（syncLyfclawBotHistory 同口径：
+     * botLabel 是全局设置，非 per-conversation）。
+     */
+    private suspend fun deleteLyfclawServerSessions() {
+        val svc = lyfclawChatService ?: return
+        val settings = settingsStore.awaitLoaded()
+        if (!settings.isLyfclawEnabled) return
+        val botLabel = settings.lyfclawBotLabel.ifBlank { return }
+        val bots = runCatching { svc.fetchBots() }.getOrNull().orEmpty()
+        val botId = bots.firstOrNull { it.label == botLabel }?.botId ?: return
+        val summaries = runCatching { svc.listSessions(botId, limit = 200) }.getOrNull() ?: return
+        for (s in summaries) {
+            runCatching { svc.deleteSession(s.id, s.botLabel.ifBlank { botLabel }) }
+                .onFailure { Log.w(TAG, "deleteLyfclawServerSessions: ${s.id} failed: ${it.message}") }
+        }
     }
 
     /** 撤销删除：写回删除前的会话，还停在这个会话上的页面也一并换回 */
