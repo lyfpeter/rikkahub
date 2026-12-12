@@ -1083,8 +1083,29 @@ class ChatService(
             // 用户消息里的图片 part（12-08 direct-media）：回显用户发的图（http/data URL
             // 直接渲染；本地工作区路径在移动端无服务端 URL 可映射，跳过不猜）。
             "image" -> part["url"]?.jsonPrimitive?.contentOrNull
-                ?.takeIf { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("data:") }
+                ?.takeIf { it.isRenderableMediaUrl() }
                 ?.let { UIMessagePart.Image(url = it) }
+            // 出站媒体 part（12-10-direct-media）：send_file / send_image 在 direct 上
+            // 以 image/video/document/audio 下发，URL 指向签名下载链接。
+            "video" -> part["url"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isRenderableMediaUrl() }
+                ?.let { UIMessagePart.Video(url = it) }
+            "audio" -> part["url"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isRenderableMediaUrl() }
+                ?.let { UIMessagePart.Audio(url = it) }
+            "document" -> part["url"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isRenderableMediaUrl() }
+                ?.let { url ->
+                    UIMessagePart.Document(
+                        url = url,
+                        fileName = part["fileName"]?.jsonPrimitive?.contentOrNull
+                            ?.takeIf { it.isNotBlank() }
+                            ?: url.substringAfterLast('/').substringBefore('?').ifBlank { "文件" },
+                        mime = part["mime"]?.jsonPrimitive?.contentOrNull
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "application/octet-stream",
+                    )
+                }
             "reasoning" -> UIMessagePart.Reasoning(
                 reasoning = part["reasoning"]?.jsonPrimitive?.contentOrNull ?: "",
                 finishedAt = part.parseInstant("finishedAt"),
@@ -1103,6 +1124,10 @@ class ChatService(
             )
             else -> null
         }
+
+    /** 客户端可渲染/可下载的媒体 URL：http(s) 或 data URL（本地路径不猜）。 */
+    private fun String.isRenderableMediaUrl(): Boolean =
+        startsWith("http://") || startsWith("https://") || startsWith("data:")
 
     private fun JsonObject.parseInstant(key: String): Instant? =
         this[key]?.jsonPrimitive?.contentOrNull?.let { raw ->

@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
@@ -40,21 +39,23 @@ import androidx.media3.ui.PlayerView
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.rikkahub.R
-import java.io.File
 
 /**
- * 全屏循环播放一个本地视频文件。设备解不了这个视频时给出提示，并可以交给其他应用打开。
+ * 全屏循环播放一个视频。设备解不了这个视频时给出提示，并可以交给其他应用打开。
+ *
+ * ``uri`` 可为远程 http(s)（direct 出站视频签名链接）、``content://`` 或
+ * ``file://``；ExoPlayer 直接按 URI 播放，不需要再包 FileProvider。
  */
 @Composable
 fun VideoPlayerDialog(
-    file: File,
+    uri: Uri,
     onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
-    var error by remember(file) { mutableStateOf<PlaybackException?>(null) }
-    val player = remember(file) {
+    var error by remember(uri) { mutableStateOf<PlaybackException?>(null) }
+    val player = remember(uri) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            setMediaItem(MediaItem.fromUri(uri))
             repeatMode = Player.REPEAT_MODE_ONE
             playWhenReady = true
             prepare()
@@ -106,7 +107,6 @@ fun VideoPlayerDialog(
                     )
                     OutlinedButton(
                         onClick = {
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                             val intent = Intent(Intent.ACTION_VIEW).apply {
                                 setDataAndType(uri, "video/*")
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

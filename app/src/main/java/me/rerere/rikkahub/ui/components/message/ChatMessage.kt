@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastForEachIndexed
+import androidx.core.net.toUri
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.serialization.json.jsonArray
@@ -89,6 +90,7 @@ import me.rerere.rikkahub.ui.components.richtext.buildMarkdownPreviewHtml
 import me.rerere.rikkahub.ui.components.ui.ChainOfThought
 import me.rerere.rikkahub.ui.components.ui.Favicon
 import me.rerere.rikkahub.ui.components.ui.FaviconRow
+import me.rerere.rikkahub.ui.components.ui.VideoPlayerDialog
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.modifier.shimmer
 import me.rerere.rikkahub.ui.context.LocalSettings
@@ -454,10 +456,24 @@ private fun MessagePartsBlock(
                     }
 
                     is UIMessagePart.Video -> {
+                        // 远程视频（direct 出站媒体签名链接）在应用内全屏播放；
+                        // 本地路径仍交给系统应用打开（FileProvider 走 openLocalFile）。
+                        var playVideo by remember(part.url) { mutableStateOf(false) }
+                        val isRemote = part.url.startsWith("http://") ||
+                            part.url.startsWith("https://") ||
+                            part.url.startsWith("data:")
                         ChatMessageMediaTile(
                             icon = HugeIcons.Video01,
-                            onClick = { context.openLocalFile(part.url) },
+                            onClick = {
+                                if (isRemote) playVideo = true else context.openLocalFile(part.url)
+                            },
                         )
+                        if (playVideo) {
+                            VideoPlayerDialog(
+                                uri = part.url.toUri(),
+                                onDismissRequest = { playVideo = false },
+                            )
+                        }
                     }
 
                     is UIMessagePart.Audio -> {

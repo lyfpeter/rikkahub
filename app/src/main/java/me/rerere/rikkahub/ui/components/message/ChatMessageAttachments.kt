@@ -63,7 +63,15 @@ internal fun animatePressProgress(interactionSource: InteractionSource): State<F
 internal fun Context.openLocalFile(url: String) {
     val intent = Intent(Intent.ACTION_VIEW)
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    intent.data = FileProvider.getUriForFile(this, "$packageName.fileprovider", url.toUri().toFile())
+    intent.data = if (
+        url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")
+    ) {
+        // 远程附件（direct 出站媒体：签名下载链接 / data URL）：系统浏览器/播放器
+        // 直接打开。FileProvider 只接受本地路径，远程 URL 走 toFile() 会抛异常。
+        url.toUri()
+    } else {
+        FileProvider.getUriForFile(this, "$packageName.fileprovider", url.toUri().toFile())
+    }
     startActivity(Intent.createChooser(intent, null))
 }
 
