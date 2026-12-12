@@ -1,0 +1,19 @@
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
+  s_ce8587a9196b53::t_71493126a6af2b 707-708
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "1b7f34a32dcdc4a12c6a2d185ba2fb7c930dddb3",
+  "prompts": {},
+  "sessions": {
+    "s_ce8587a9196b53": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3083eda6-80de-4626-aa76-b03415084b8e",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf37 <liyf37@chinatelecom.cn>"
+    }
+  }
+}
