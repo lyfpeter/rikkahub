@@ -36,7 +36,7 @@ fun ExtensionsPage() {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navController = LocalNavController.current
     // lyfclaw 模式：快捷消息 / 提示词注入是本地概念，后端无对应，隐藏；插件改为走后端。
-    val isLyfclawEnabled = LocalSettings.current.isLyfclawEnabled
+    val isLyfclawLoggedIn = LocalSettings.current.isLyfclawLoggedIn
 
     Scaffold(
         topBar = {
@@ -61,7 +61,7 @@ fun ExtensionsPage() {
                 CardGroup(
                     title = { Text(stringResource(R.string.extensions_page_section_extensions)) },
                 ) {
-                    if (!isLyfclawEnabled) {
+                    if (!isLyfclawLoggedIn) {
                         item(
                             onClick = { navController.navigate(Screen.QuickMessages) },
                             leadingContent = { CardGroupIcon(HugeIcons.Zap, containerColor = containerColor, contentColor = contentColor) },
@@ -88,7 +88,7 @@ fun ExtensionsPage() {
                         supportingContent = { Text(stringResource(R.string.extensions_page_mcp_services_desc)) },
                     )
                     // lyfclaw 模式：插件由后端管理
-                    if (isLyfclawEnabled) {
+                    if (isLyfclawLoggedIn) {
                         item(
                             onClick = { navController.navigate(Screen.Plugins) },
                             leadingContent = { CardGroupIcon(HugeIcons.Puzzle, containerColor = containerColor, contentColor = contentColor) },

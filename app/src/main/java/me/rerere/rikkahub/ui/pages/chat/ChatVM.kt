@@ -91,7 +91,7 @@ class ChatVM(
             chatService.initializeConversation(_conversationId)
             // lyfclaw 模式：该 bot 只有一个对话窗口，打开时把后端全部历史合并进来
             val settings = settingsStore.awaitLoaded()
-            if (settings.isLyfclawEnabled) {
+            if (settings.isLyfclawLoggedIn) {
                 runCatching {
                     chatService.syncLyfclawBotHistory(_conversationId, settings.lyfclawBotLabel)
                 }
@@ -101,7 +101,7 @@ class ChatVM(
         // lyfclaw 模式：打开会话即常驻订阅后端推送流，实时并入定时任务等结果。
         // 随 viewModelScope 生命周期运行 —— 页面关闭（onCleared）自动取消。
         viewModelScope.launch {
-            if (settingsStore.awaitLoaded().isLyfclawEnabled) {
+            if (settingsStore.awaitLoaded().isLyfclawLoggedIn) {
                 chatService.subscribeLyfclawPush(_conversationId)
             }
         }

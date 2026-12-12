@@ -56,7 +56,7 @@ class UpdateChecker(
         refreshTrigger,
     ) { settings, refresh ->
         SourceKey(
-            lyfclaw = settings.isLyfclawEnabled,
+            lyfclaw = settings.isLyfclawLoggedIn,
             baseUrl = settings.lyfclawBaseUrl,
             token = settings.lyfclawToken,
             refresh = refresh,

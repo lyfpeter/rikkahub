@@ -238,7 +238,7 @@ class RouteActivity : ComponentActivity() {
         }
         val migrationState by DatabaseMigrationTracker.state.collectAsStateWithLifecycle()
 
-        val startScreen = if (settings.isLyfclawEnabled) {
+        val startScreen = if (settings.isLyfclawLoggedIn) {
             // 微信式主页：底栏「会话/通讯录/发现/我的」；聊天页压栈进入。
             Screen.Home
         } else {
@@ -248,8 +248,8 @@ class RouteActivity : ComponentActivity() {
         val backStack = rememberNavBackStack(startScreen)
 
         // lyfclaw token 被清除（Session revoked / 手动登出）时自动跳登录页
-        androidx.compose.runtime.LaunchedEffect(settings.isLyfclawEnabled) {
-            if (!settings.isLyfclawEnabled && backStack.none { it is Screen.LyfclawLogin }) {
+        androidx.compose.runtime.LaunchedEffect(settings.isLyfclawLoggedIn) {
+            if (!settings.isLyfclawLoggedIn && backStack.none { it is Screen.LyfclawLogin }) {
                 backStack.clear()
                 backStack.add(Screen.LyfclawLogin)
             }
@@ -335,7 +335,7 @@ class RouteActivity : ComponentActivity() {
                                         // 不能再随机新建（那会又出现一个空的「新聊天」）。
                                         val latest = settingsStore.settingsFlow.value
                                         val label = latest.lyfclawBotLabel
-                                        if (latest.isLyfclawEnabled && label.isNotBlank()) {
+                                        if (latest.isLyfclawLoggedIn && label.isNotBlank()) {
                                             backStack.add(
                                                 Screen.Chat(getOrCreateLyfclawBotConversationId(label))
                                             )

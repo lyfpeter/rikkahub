@@ -531,7 +531,7 @@ private fun DiscoverTab() {
     val settings by settingsState()
     val entries = buildList {
         add(DiscoverEntry(stringResource(R.string.setting_page_extensions), Screen.Extensions))
-        if (settings.isLyfclawEnabled) {
+        if (settings.isLyfclawLoggedIn) {
             add(DiscoverEntry(stringResource(R.string.home_discover_schedule), Screen.LyfclawSchedule))
             // 「点子」= 代码仓 docs/ 文档查看（/api/tenant/docs*，Markdown 渲染）
             add(DiscoverEntry("点子", Screen.LyfclawDocs))

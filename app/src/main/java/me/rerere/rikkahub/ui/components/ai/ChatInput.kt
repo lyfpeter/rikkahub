@@ -538,7 +538,7 @@ private fun TextInputRow(
             }
         }
         // 直聊（非群）：`@` 文件建议条（群会话的 @ 语义是定向成员，不混用）
-        if (groupMembers.isEmpty() && settings.isLyfclawEnabled) {
+        if (groupMembers.isEmpty() && settings.isLyfclawLoggedIn) {
             LyfclawFileMentionBar(state = state, mentionRefs = mentionRefs)
         }
         if (state.isEditing()) {

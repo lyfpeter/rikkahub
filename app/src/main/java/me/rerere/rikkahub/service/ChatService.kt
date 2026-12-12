@@ -1247,7 +1247,7 @@ class ChatService(
     suspend fun syncLyfclawBotHistory(conversationId: Uuid, botLabel: String) {
         val svc = lyfclawChatService ?: return
         val settings = settingsStore.awaitLoaded()
-        if (!settings.isLyfclawEnabled || botLabel.isBlank()) return
+        if (!settings.isLyfclawLoggedIn || botLabel.isBlank()) return
         val botId = resolveLyfclawBotId(conversationId, botLabel) ?: run {
             Log.w(TAG, "syncLyfclawBotHistory: 解析不到 bot_id（bot_label=$botLabel），跳过")
             return
@@ -2379,7 +2379,7 @@ class ChatService(
     private suspend fun deleteLyfclawServerSessions() {
         val svc = lyfclawChatService ?: return
         val settings = settingsStore.awaitLoaded()
-        if (!settings.isLyfclawEnabled) return
+        if (!settings.isLyfclawLoggedIn) return
         val botLabel = settings.lyfclawBotLabel.ifBlank { return }
         val bots = runCatching { svc.fetchBots() }.getOrNull().orEmpty()
         val botId = bots.firstOrNull { it.label == botLabel }?.botId ?: return
@@ -2454,7 +2454,7 @@ class ChatService(
     private suspend fun maybeSpeakLyfclawReply(text: String) {
         if (text.isBlank()) return
         val settings = settingsStore.settingsFlow.value
-        if (!settings.isLyfclawEnabled || !settings.lyfclawVoiceReply) return
+        if (!settings.isLyfclawLoggedIn || !settings.lyfclawVoiceReply) return
         val service = lyfclawChatService ?: return
         val audio = runCatching { service.synthesize(text) }.getOrNull() ?: return
         if (audio.isEmpty()) return

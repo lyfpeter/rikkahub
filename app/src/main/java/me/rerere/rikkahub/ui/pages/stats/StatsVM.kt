@@ -95,13 +95,13 @@ class StatsVM(
     val summary = _summary.asStateFlow()
 
     /** lyfclaw 模式下统计口径改为后端用量，页面据此隐藏本地热力图 / 计数栅格。 */
-    val isLyfclawEnabled = settingsStore.settingsFlow
-        .map { it.isLyfclawEnabled }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, settingsStore.settingsFlow.value.isLyfclawEnabled)
+    val isLyfclawLoggedIn = settingsStore.settingsFlow
+        .map { it.isLyfclawLoggedIn }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, settingsStore.settingsFlow.value.isLyfclawLoggedIn)
 
     private var usageJob: Job? = null
 
-    private fun isLyfclaw(): Boolean = settingsStore.settingsFlow.value.isLyfclawEnabled
+    private fun isLyfclaw(): Boolean = settingsStore.settingsFlow.value.isLyfclawLoggedIn
 
     init {
         viewModelScope.launch {

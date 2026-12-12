@@ -152,7 +152,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
     }
 
     // lyfclaw 模式：返回固定回主页；历史中若残留重复聊天页也一次退回。
-    BackHandler(enabled = setting.isLyfclawEnabled) {
+    BackHandler(enabled = setting.isLyfclawLoggedIn) {
         if (!navController.popTo(Screen.Home)) navController.clearAndNavigate(Screen.Home)
     }
 
@@ -223,7 +223,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
 
     // lyfclaw 模式：微信式布局，抽屉已由主页（Screen.Home 底栏四 tab）取代，
     // 聊天页只负责展示当前会话，返回键/返回按钮回主页。
-    if (setting.isLyfclawEnabled) {
+    if (setting.isLyfclawLoggedIn) {
         ChatPageContent(
             inputState = inputState,
             loadingJob = loadingJob,
@@ -633,7 +633,7 @@ private fun TopBar(
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
-            if (settings.isLyfclawEnabled) {
+            if (settings.isLyfclawLoggedIn) {
                 // 微信式布局：聊天页返回主页，不再有抽屉
                 IconButton(
                     onClick = {
@@ -669,7 +669,7 @@ private fun TopBar(
                     // lyfclaw 模式：左上角一律显示「机器名（bot）」而非自动生成的会话标题
                     // （标题派生自首条消息，会把机器名顶掉）。群会话优先显示群名，未命名回退成员名。
                     val lyfclawTitle = when {
-                        !settings.isLyfclawEnabled -> null
+                        !settings.isLyfclawLoggedIn -> null
                         groupMembers.isNotEmpty() ->
                             groupConversationTitle(conversation, groupMembers.toMap())
                         else -> settings.lyfclawBotLabel.ifBlank { null }
@@ -685,12 +685,12 @@ private fun TopBar(
                     if (chatModel != null && provider != null) {
                         // lyfclaw 模式：模型行可点（三轮对比 P1 模型热切换）
                         var showModelPicker by remember { mutableStateOf(false) }
-                        val modelLine = if (settings.isLyfclawEnabled) {
+                        val modelLine = if (settings.isLyfclawLoggedIn) {
                             "${chatModel.displayName} (${provider.name})"
                         } else {
                             "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${chatModel.displayName} (${provider.name})"
                         }
-                        if (settings.isLyfclawEnabled && groupMembers.isEmpty()) {
+                        if (settings.isLyfclawLoggedIn && groupMembers.isEmpty()) {
                             Text(
                                 text = "$modelLine ⌄",
                                 overflow = TextOverflow.Ellipsis,
@@ -723,7 +723,7 @@ private fun TopBar(
         actions = {
             // 子 Agent 运行进度（2026-12-07 三轮对比 P2）：lyfclaw 模式入口
             var showSubagents by remember { mutableStateOf(false) }
-            if (settings.isLyfclawEnabled) {
+            if (settings.isLyfclawLoggedIn) {
                 IconButton(onClick = { showSubagents = true }) {
                     Icon(HugeIcons.AiChat02, "Subagent runs")
                 }
@@ -734,7 +734,7 @@ private fun TopBar(
 
             // 群成员管理（2026-12-07 遗留 #3）：群会话顶栏入口
             var showGroupManager by remember { mutableStateOf(false) }
-            if (groupMembers.isNotEmpty() || settings.isLyfclawEnabled) {
+            if (groupMembers.isNotEmpty() || settings.isLyfclawLoggedIn) {
                 IconButton(
                     onClick = { showGroupManager = true }
                 ) {
@@ -762,7 +762,7 @@ private fun TopBar(
 
             // 服务端分支切换（2026-12-07 Top2）：仅 lyfclaw 直聊（群会话无服务端分支链）
             var showBranches by remember { mutableStateOf(false) }
-            if (settings.isLyfclawEnabled && groupMembers.isEmpty()) {
+            if (settings.isLyfclawLoggedIn && groupMembers.isEmpty()) {
                 IconButton(
                     onClick = { showBranches = true }
                 ) {
@@ -786,7 +786,7 @@ private fun TopBar(
             }
 
             // 新增会话按钮：lyfclaw 模式下隐藏（通过侧边栏 bot 列表新建）
-            if (!settings.isLyfclawEnabled) {
+            if (!settings.isLyfclawLoggedIn) {
                 IconButton(
                     onClick = {
                         onNewChat()

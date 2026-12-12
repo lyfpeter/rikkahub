@@ -78,8 +78,19 @@ data class Settings(
      */
     val lyfclawVoiceReply: Boolean = false,
 ) {
-    /** 是否已连接 lyfclaw 后端（用于 ChatService 分流判断） */
-    val isLyfclawEnabled: Boolean get() = lyfclawBaseUrl.isNotBlank() && lyfclawToken != null
+    /**
+     * 是否已登录 lyfclaw 服务端（baseUrl 已填 + token 在手）。
+     *
+     * 语义史：App 曾是「双模式」（本地 AgentLoop ↔ lyfclaw SSE），此位置本是个
+     * 模式开关；2026-11-30「全量瘦客户端」收敛后本地执行栈已删（-133 文件 / -42k 行），
+     * 它**不再是模式开关**，只是登录态守卫——未登录时聊天/订阅/推送等网络路径全部跳过。
+     */
+    val isLyfclawLoggedIn: Boolean get() = lyfclawBaseUrl.isNotBlank() && lyfclawToken != null
+
+    /** [isLyfclawLoggedIn] 的历史名（"enabled" 暗示可关的模式开关，语义已不准）。 */
+    @Deprecated("语义已收敛为登录态，用 isLyfclawLoggedIn", ReplaceWith("isLyfclawLoggedIn"))
+    @Suppress("DEPRECATION_ERROR")
+    val isLyfclawEnabled: Boolean get() = isLyfclawLoggedIn
     companion object {
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储
         fun dummy() = Settings(init = true)

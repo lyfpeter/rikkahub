@@ -64,7 +64,7 @@ class LyfclawPushManager(
         appScope.launch {
             val settings = settingsStore.awaitLoaded()
             lastLyfclawToken = settings.lyfclawToken
-            if (!settings.isLyfclawEnabled) return@launch
+            if (!settings.isLyfclawLoggedIn) return@launch
 
             // 历史不再在启动时导入/回填：每个 bot 只保留一个对话窗口，
             // 打开该对话时由 ChatService.syncLyfclawBotHistory 把该 bot 的后端历史合并进来。
@@ -77,7 +77,7 @@ class LyfclawPushManager(
 
             // 监听设置变化
             settingsStore.settingsFlow
-                .map { Triple(it.isLyfclawEnabled, it.lyfclawToken, it.lyfclawBotLabel) }
+                .map { Triple(it.isLyfclawLoggedIn, it.lyfclawToken, it.lyfclawBotLabel) }
                 .distinctUntilChanged()
                 .collect { (enabled, token, botLabel) ->
                     val tokenChanged = lastLyfclawToken != null && token != null && lastLyfclawToken != token
@@ -109,7 +109,7 @@ class LyfclawPushManager(
     /** 启动/刷新 bot 级订阅。 */
     private suspend fun refreshBotSubscriptions() {
         val settings = settingsStore.settingsFlow.value
-        if (!settings.isLyfclawEnabled) return
+        if (!settings.isLyfclawLoggedIn) return
 
         // 获取当前 bot label
         val botLabel = settings.lyfclawBotLabel
@@ -212,7 +212,7 @@ class LyfclawPushManager(
     /** App 启动时检查积压消息（per-conversation snapshot 拉取）。 */
     private suspend fun checkPendingMessages() {
         val settings = settingsStore.settingsFlow.value
-        if (!settings.isLyfclawEnabled) return
+        if (!settings.isLyfclawLoggedIn) return
 
         appScope.launch {
             try {

@@ -193,7 +193,7 @@ fun SettingPreferencesNotificationPage(vm: SettingVM = koinViewModel()) {
                 }
             }
             // lyfclaw 后台推送开关（仅 lyfclaw 已启用时显示）
-            if (settings.isLyfclawEnabled) {
+            if (settings.isLyfclawLoggedIn) {
                 item {
                     CardGroup(title = { Text("lyfclaw") }) {
                         switchItem(

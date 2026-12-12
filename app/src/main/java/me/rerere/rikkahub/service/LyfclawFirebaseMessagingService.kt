@@ -78,7 +78,7 @@ class LyfclawFirebaseMessagingService : FirebaseMessagingService() {
         Log.d(TAG, "FCM token rotation, re-registering")
         val settings = settingsStore.settingsFlow.value
         val lyfclawToken = settings.lyfclawToken
-        if (!settings.isLyfclawEnabled || lyfclawToken == null) return
+        if (!settings.isLyfclawLoggedIn || lyfclawToken == null) return
 
         serviceScope.launch {
             runCatching {

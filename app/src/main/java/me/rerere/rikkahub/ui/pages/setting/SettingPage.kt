@@ -127,7 +127,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
             contentPadding = innerPadding + PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (!settings.isLyfclawEnabled) {
+            if (!settings.isLyfclawLoggedIn) {
                 item {
                     ProviderConfigWarningCard(
                         onClick = { navController.navigate(Screen.LyfclawLogin) }
@@ -187,7 +187,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
             item("lyfclawSettings") {
                 val containerColor = MaterialTheme.colorScheme.tertiaryContainer
                 val contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                val loggedIn = settings.isLyfclawEnabled
+                val loggedIn = settings.isLyfclawLoggedIn
                 var showServerDialog by remember { mutableStateOf(false) }
                 CardGroup(
                     title = { Text("lyfclaw") },

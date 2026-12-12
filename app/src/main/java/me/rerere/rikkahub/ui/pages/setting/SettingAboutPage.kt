@@ -72,7 +72,7 @@ fun SettingAboutPage() {
     val context = LocalContext.current
     val navController = LocalNavController.current
     // lyfclaw 模式才暴露自托管更新入口（本地模式仍由上游 feed 兜底）
-    val isLyfclaw = LocalSettings.current.isLyfclawEnabled
+    val isLyfclaw = LocalSettings.current.isLyfclawLoggedIn
     val soundOptions = remember { listOf(R.raw.bingbingbing, R.raw.gangguan) }
     val soundEffectPlayer = remember(context) { SoundEffectPlayer(context) }
     DisposableEffect(soundEffectPlayer) {

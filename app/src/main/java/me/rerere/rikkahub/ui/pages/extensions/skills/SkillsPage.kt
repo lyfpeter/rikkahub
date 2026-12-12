@@ -87,7 +87,7 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun SkillsPage() {
     // lyfclaw 模式：技能在云端，走后端接口
-    if (LocalSettings.current.isLyfclawEnabled) {
+    if (LocalSettings.current.isLyfclawLoggedIn) {
         LyfclawSkillsPage()
         return
     }

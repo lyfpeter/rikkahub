@@ -54,7 +54,7 @@ class FcmTokenManager(
     private suspend fun registerToken() {
         val settings = settingsStore.settingsFlow.value
         val lyfclawToken = settings.lyfclawToken
-        if (!settings.isLyfclawEnabled || lyfclawToken == null) return
+        if (!settings.isLyfclawLoggedIn || lyfclawToken == null) return
 
         try {
             val fcmToken = FirebaseMessaging.getInstance().token.await()

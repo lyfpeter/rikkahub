@@ -54,7 +54,7 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun McpServicesPage() {
     // lyfclaw 模式：MCP server 由后端托管，走后端接口
-    if (LocalSettings.current.isLyfclawEnabled) {
+    if (LocalSettings.current.isLyfclawLoggedIn) {
         LyfclawMcpPage()
         return
     }

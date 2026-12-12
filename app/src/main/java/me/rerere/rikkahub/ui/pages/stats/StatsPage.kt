@@ -94,7 +94,7 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val usage by vm.usage.collectAsStateWithLifecycle()
     val range by vm.range.collectAsStateWithLifecycle()
-    val isLyfclawEnabled by vm.isLyfclawEnabled.collectAsStateWithLifecycle()
+    val isLyfclawLoggedIn by vm.isLyfclawLoggedIn.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -127,7 +127,7 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // lyfclaw 模式：本地热力图与计数无后端对应，改为套餐 / 配额摘要
-                if (isLyfclawEnabled) {
+                if (isLyfclawLoggedIn) {
                     summary?.let { plan ->
                         item {
                             PlanSummaryCard(summary = plan, modifier = Modifier.padding(horizontal = 8.dp))

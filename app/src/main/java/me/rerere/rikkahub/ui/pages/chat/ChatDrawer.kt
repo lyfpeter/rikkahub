@@ -163,9 +163,9 @@ fun ChatDrawerContent(
     val lyfclawChatService: LyfclawChatService = koinInject()
     val lyfclawBots by androidx.compose.runtime.produceState(
         initialValue = emptyList<LyfclawBot>(),
-        settings.isLyfclawEnabled,
+        settings.isLyfclawLoggedIn,
     ) {
-        value = if (settings.isLyfclawEnabled) {
+        value = if (settings.isLyfclawLoggedIn) {
             runCatching { lyfclawChatService.fetchBots() }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -307,11 +307,11 @@ fun ChatDrawerContent(
                 }
             }
 
-            if (!settings.isLyfclawEnabled) {
+            if (!settings.isLyfclawLoggedIn) {
                 DrawerActions(navController = navController)
             }
 
-            if (!settings.isLyfclawEnabled) {
+            if (!settings.isLyfclawLoggedIn) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -344,7 +344,7 @@ fun ChatDrawerContent(
                     },
                 )
             }
-            } // end if (!isLyfclawEnabled) for FolderBar
+            } // end if (!isLyfclawLoggedIn) for FolderBar
         }
     }
 
@@ -360,7 +360,7 @@ fun ChatDrawerContent(
             }
 
             // lyfclaw 模式：单聊 bot + 群聊两段式导航
-            if (settings.isLyfclawEnabled) {
+            if (settings.isLyfclawLoggedIn) {
                 val currentIsGroup = current.config?.groupMemberBotLabels.orEmpty().isNotEmpty()
                 LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     item(key = "lyfclaw:direct-header") {
@@ -470,7 +470,7 @@ fun ChatDrawerContent(
                     .padding(horizontal = 8.dp)
             ) {
                 // lyfclaw 模式下隐藏助手和收藏入口
-                if (!settings.isLyfclawEnabled) {
+                if (!settings.isLyfclawLoggedIn) {
                     DrawerAction(
                         icon = {
                             Icon(
