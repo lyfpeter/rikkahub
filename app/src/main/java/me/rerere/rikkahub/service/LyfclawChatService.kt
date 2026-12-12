@@ -1322,13 +1322,13 @@ class LyfclawChatService(
                     return
                 }
 
+                // M2 活性追踪：任何真实事件/心跳都刷新（服务端每 30s 一条 keepalive）。
+                // catch 里据此归因：断流前静默远超 keepalive 间隔 = 弱网「假挂断」
+                // （OkHttp readTimeout 10min 才掐），而非服务端活跃中出错。
+                var lastActivityAt = System.currentTimeMillis()
                 try {
                     var currentEvent = ""
                     val dataBuilder = StringBuilder()
-                    // M2 活性追踪：任何真实事件/心跳都刷新（服务端每 30s 一条 keepalive）。
-                    // catch 里据此归因：断流前静默远超 keepalive 间隔 = 弱网「假挂断」
-                    // （OkHttp readTimeout 10min 才掐），而非服务端活跃中出错。
-                    var lastActivityAt = System.currentTimeMillis()
 
                     while (!source.exhausted()) {
                         val line = source.readUtf8Line() ?: break
