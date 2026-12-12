@@ -74,14 +74,11 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.AiChat02
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.Cancel01
-import me.rerere.hugeicons.stroke.GitBranch
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
 import me.rerere.hugeicons.stroke.Menu03
 import me.rerere.hugeicons.stroke.MessageAdd01
-import me.rerere.hugeicons.stroke.UserGroup
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
@@ -91,8 +88,6 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.voice.VoicePlaybackController
 import me.rerere.rikkahub.service.ChatError
-import me.rerere.rikkahub.service.LyfclawBot
-import me.rerere.rikkahub.service.LyfclawBranch
 import me.rerere.rikkahub.service.LyfclawChatService
 import me.rerere.rikkahub.ui.components.ai.ChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.ai.ChatInput
@@ -397,15 +392,6 @@ private fun ChatPageContent(
                     onUpdateTitle = {
                         vm.updateTitle(it)
                     },
-                    onUpdateGroupMembers = {
-                        vm.updateGroupMembers(it)
-                    },
-                    onFetchLyfclawBranches = {
-                        vm.listLyfclawBranches()
-                    },
-                    onSwitchLyfclawBranch = { branchId, onResult ->
-                        vm.switchLyfclawBranch(branchId, onResult)
-                    },
                 )
             },
             bottomBar = {
@@ -620,9 +606,6 @@ private fun TopBar(
     onClickMenu: () -> Unit,
     onNewChat: () -> Unit,
     onUpdateTitle: (String) -> Unit,
-    onUpdateGroupMembers: (List<String>) -> Unit = {},
-    onFetchLyfclawBranches: suspend () -> List<LyfclawBranch> = { emptyList() },
-    onSwitchLyfclawBranch: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
@@ -721,61 +704,8 @@ private fun TopBar(
             }
         },
         actions = {
-            // 子 Agent 运行进度（2026-12-07 三轮对比 P2）：lyfclaw 模式入口
-            var showSubagents by remember { mutableStateOf(false) }
-            if (settings.isLyfclawLoggedIn) {
-                IconButton(onClick = { showSubagents = true }) {
-                    Icon(HugeIcons.AiChat02, "Subagent runs")
-                }
-            }
-            if (showSubagents) {
-                SubagentRunsSheet(onDismiss = { showSubagents = false })
-            }
-
-            // 群成员管理（2026-12-07 遗留 #3）：群会话顶栏入口
-            var showGroupManager by remember { mutableStateOf(false) }
-            if (groupMembers.isNotEmpty() || settings.isLyfclawLoggedIn) {
-                IconButton(
-                    onClick = { showGroupManager = true }
-                ) {
-                    Icon(HugeIcons.UserGroup, "Group Members")
-                }
-            }
-            if (showGroupManager) {
-                // 仅 bot 固定单聊窗口允许清空成员退回单聊；其他群解散请到抽屉群列表删除
-                val context = LocalContext.current
-                val fixedBotConversationId = context.readStringPreference(
-                    "lyfclaw_bot_conversation:${settings.lyfclawBotLabel}"
-                )
-                val allowEmpty = fixedBotConversationId != null &&
-                    conversation.id.toString() == fixedBotConversationId
-                GroupMemberManagerSheet(
-                    currentMembers = groupMembers.map { it.first },
-                    allowEmpty = allowEmpty,
-                    onDismiss = { showGroupManager = false },
-                    onUpdate = { labels ->
-                        onUpdateGroupMembers(labels)
-                        showGroupManager = false
-                    },
-                )
-            }
-
-            // 服务端分支切换（2026-12-07 Top2）：仅 lyfclaw 直聊（群会话无服务端分支链）
-            var showBranches by remember { mutableStateOf(false) }
-            if (settings.isLyfclawLoggedIn && groupMembers.isEmpty()) {
-                IconButton(
-                    onClick = { showBranches = true }
-                ) {
-                    Icon(HugeIcons.GitBranch, "Server Branches")
-                }
-            }
-            if (showBranches) {
-                BranchSwitcherSheet(
-                    fetchBranches = onFetchLyfclawBranches,
-                    onDismiss = { showBranches = false },
-                    onSwitch = onSwitchLyfclawBranch,
-                )
-            }
+            // 2026-12-13 精简：只保留历史会话搜索（previewMode 时间线）。群成员/服务端
+            // 分支入口此前为 lyfclaw 运维型功能，移动端入口收敛（需要时走抽屉/网页管理台）。
 
             IconButton(
                 onClick = {
@@ -832,172 +762,6 @@ private fun TopBar(
                 }
             }
         )
-    }
-}
-
-/**
- * 群成员管理（2026-12-07 遗留 #3）：拉全部 bot 复选成员；确认写回
- * [ConversationConfig.groupMemberBotLabels]（空 = 转回单聊）。
- *
- * [allowEmpty] 仅 bot 固定单聊窗口为 true：空选提交等于退回该 bot 单聊；
- * 其他群必须保留至少 1 人（解散走抽屉群列表删除，避免产生无法再进入的孤儿会话）。
- */
-@Composable
-private fun GroupMemberManagerSheet(
-    currentMembers: List<String>,
-    allowEmpty: Boolean,
-    onDismiss: () -> Unit,
-    onUpdate: (List<String>) -> Unit,
-) {
-    val lyfclawChatService: LyfclawChatService = koinInject()
-    var selected by remember(currentMembers) { mutableStateOf(currentMembers.toSet()) }
-    val allBots by androidx.compose.runtime.produceState(initialValue = emptyList<LyfclawBot>()) {
-        value = runCatching { lyfclawChatService.fetchBots() }.getOrDefault(emptyList())
-    }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                stringResource(me.rerere.rikkahub.R.string.lyfclaw_group_manage_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                stringResource(
-                    if (allowEmpty) me.rerere.rikkahub.R.string.lyfclaw_group_manage_hint_fixed
-                    else me.rerere.rikkahub.R.string.lyfclaw_group_manage_hint
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(allBots) { bot ->
-                    val checked = bot.label in selected
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { selected = if (checked) selected - bot.label else selected + bot.label }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(checked = checked, onCheckedChange = null)
-                        Text(
-                            bot.displayName.ifBlank { bot.label },
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
-                TextButton(onClick = onDismiss) { Text(stringResource(me.rerere.rikkahub.R.string.chat_page_cancel)) }
-                Button(
-                    onClick = { onUpdate(selected.toList()) },
-                    // 首位是群主；固定单聊窗口允许空选（退回单聊），其他群至少 1 人
-                    enabled = selected.isNotEmpty() || allowEmpty,
-                ) { Text(stringResource(me.rerere.rikkahub.R.string.send)) }
-            }
-        }
-    }
-}
-
-/**
- * 服务端分支列表 + 切换（2026-12-07 Top2，客户端分支 UI）。
- *
- * - 拉不到分支（无会话键 / 旧库 / 网络失败）或只有一条 → 显示空态并提示，
- *   不假装能切换；
- * - 分支名沿用服务端口径：`main` / `edit_<msg_id>_<unix秒>`（编辑重发生成）；
- * - 切换成功 → 调用方已在 ChatService 内触发全量回拉，本地窗口随即对齐新链。
- */
-@Composable
-private fun BranchSwitcherSheet(
-    fetchBranches: suspend () -> List<LyfclawBranch>,
-    onDismiss: () -> Unit,
-    onSwitch: (String, (Boolean) -> Unit) -> Unit,
-) {
-    val toaster = LocalToaster.current
-    val switchingFailText = stringResource(R.string.lyfclaw_branch_switch_failed)
-    val loadedEmptyText = stringResource(R.string.lyfclaw_branch_none)
-    // sheet 每次打开都是新组合：拉一次即可（会话键未落库 / 拉取失败 → 空表空态）。
-    val branchesState = androidx.compose.runtime.produceState(initialValue = emptyList<LyfclawBranch>()) {
-        value = runCatching { fetchBranches() }.getOrElse { emptyList() }
-    }
-    val branches = branchesState.value
-    var switching by remember { mutableStateOf<String?>(null) }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                stringResource(R.string.lyfclaw_branch_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                stringResource(R.string.lyfclaw_branch_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (branches.isEmpty()) {
-                Text(
-                    loadedEmptyText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    items(branches) { branch ->
-                        val busy = switching == branch.branchId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(enabled = !branch.active && !busy) {
-                                    switching = branch.branchId
-                                    onSwitch(branch.branchId) { ok ->
-                                        switching = null
-                                        if (!ok) toaster.show(switchingFailText, type = ToastType.Error)
-                                    }
-                                }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = branch.active,
-                                onClick = null,
-                                enabled = !busy,
-                            )
-                            Column(modifier = Modifier.padding(start = 8.dp)) {
-                                Text(
-                                    branch.branchId,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                                if (branch.parentBranchId.isNotBlank()) {
-                                    Text(
-                                        "← ${branch.parentBranchId}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1107,98 +871,6 @@ private fun LyfclawModelPickerSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 子 Agent 运行进度（2026-12-07 三轮对比 P2）：最近 N 条 run（状态点 + 任务摘要 +
- * 步数/耗时 + 错误/答案预览），按创建时间倒序。数据源 `GET /api/tenant/subagents/runs`
- * 已按归属过滤；`ENABLE_SUBAGENT_PERSISTENCE` 关闭时服务端回空——空态如实提示。
- */
-@Composable
-private fun SubagentRunsSheet(onDismiss: () -> Unit) {
-    val lyfclawChatService: LyfclawChatService = koinInject()
-    val runsState = androidx.compose.runtime.produceState(
-        initialValue = null as List<me.rerere.rikkahub.service.LyfclawChatService.LyfclawSubagentRun>?,
-    ) {
-        value = runCatching { lyfclawChatService.listSubagentRuns(limit = 30) }.getOrNull()
-    }
-    val runs = runsState.value
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("子 Agent 运行", style = MaterialTheme.typography.titleMedium)
-            when {
-                runs == null -> CircularProgressIndicator(
-                    modifier = Modifier
-                        .padding(vertical = 16.dp)
-                        .size(24.dp),
-                )
-                runs!!.isEmpty() -> Text(
-                    "没有子 Agent 运行记录（未启用持久化或尚未调度）",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-                else -> LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(runs!!) { run ->
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // 状态点：running 转圈；completed 绿；failed/timeout/killed 红
-                                val color = when (run.status) {
-                                    "completed" -> MaterialTheme.colorScheme.primary
-                                    "running" -> MaterialTheme.colorScheme.tertiary
-                                    else -> MaterialTheme.colorScheme.error
-                                }
-                                androidx.compose.foundation.Canvas(
-                                    modifier = Modifier.size(10.dp),
-                                ) {
-                                    drawCircle(color = color)
-                                }
-                                Text(
-                                    run.task.ifBlank { run.runId.take(12) },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(start = 8.dp).weight(1f),
-                                    maxLines = 2,
-                                )
-                                Text(
-                                    if (run.status == "running") "···"
-                                    else "%.1fs".format(run.elapsedSeconds),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            val detail = run.error.takeIf { it.isNotBlank() }
-                                ?: run.answerPreview.takeIf { it.isNotBlank() } ?: ""
-                            if (detail.isNotBlank()) {
-                                Text(
-                                    detail.take(140),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
-                                )
-                            }
-                            if (run.stepsUsed > 0) {
-                                Text(
-                                    "depth ${run.depth} · ${run.stepsUsed} 步",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
                         }
                     }
