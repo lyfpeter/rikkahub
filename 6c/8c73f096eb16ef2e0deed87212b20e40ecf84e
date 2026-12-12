@@ -1,0 +1,19 @@
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_6f2909fccacd7f::t_a6c121a9ec59ea 1389-1407,1510,1926,1929,1935-1939,1943-1959,1961,1963-1964,1973,2006,2059-2070,2095
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "6c8c73f096eb16ef2e0deed87212b20e40ecf84e",
+  "prompts": {},
+  "sessions": {
+    "s_6f2909fccacd7f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_6f2909fccacd7f",
+        "model": "unknown"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
