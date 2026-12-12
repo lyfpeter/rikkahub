@@ -76,7 +76,6 @@ import me.rerere.ai.ui.isEmptyUIMessage
 import me.rerere.ai.ui.metadataAs
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.File02
-import me.rerere.hugeicons.stroke.Video01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.model.Assistant
@@ -456,14 +455,15 @@ private fun MessagePartsBlock(
                     }
 
                     is UIMessagePart.Video -> {
-                        // 远程视频（direct 出站媒体签名链接）在应用内全屏播放；
-                        // 本地路径仍交给系统应用打开（FileProvider 走 openLocalFile）。
+                        // 远程视频（direct 出站媒体签名链接）：封面卡片（首帧缩略 +
+                        // 播放按钮）→ 应用内全屏播放；本地路径交系统应用打开。
                         var playVideo by remember(part.url) { mutableStateOf(false) }
                         val isRemote = part.url.startsWith("http://") ||
                             part.url.startsWith("https://") ||
                             part.url.startsWith("data:")
-                        ChatMessageMediaTile(
-                            icon = HugeIcons.Video01,
+                        ChatMessageVideoCard(
+                            url = part.url,
+                            modifier = Modifier.padding(vertical = 2.dp),
                             onClick = {
                                 if (isRemote) playVideo = true else context.openLocalFile(part.url)
                             },

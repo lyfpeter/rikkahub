@@ -76,30 +76,6 @@ internal fun Context.openLocalFile(url: String) {
 }
 
 // 视频、音频附件：和图片缩略图等高的色块
-@Composable
-internal fun ChatMessageMediaTile(
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressProgress by animatePressProgress(interactionSource)
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(lerp(20.dp, 8.dp, pressProgress)),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        interactionSource = interactionSource,
-    ) {
-        Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-            )
-        }
-    }
-}
 
 /**
  * 语音消息气泡（设计稿 `docs/plans/voice-chained-mode-2026-11-30.md` §4.1.1）：
