@@ -22,7 +22,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
@@ -88,12 +91,23 @@ class ChatVM(
 
         // 初始化对话
         viewModelScope.launch {
-            chatService.initializeConversation(_conversationId)
-            // lyfclaw 模式：该 bot 只有一个对话窗口，打开时把后端全部历史合并进来
+            // lyfclaw 历史合并（sync）静默失败时只能靠重开窗口恢复——进程冷启若
+            // 这步挂掉，用户会看到「历史全没了，只剩最后一轮」（2026-12-13 事故）。
+            // initializeConversation 异常不再阻断 sync；sync 失败退避重试。
             val settings = settingsStore.awaitLoaded()
+            runCatching { chatService.initializeConversation(_conversationId) }
+                .onFailure { Log.w(TAG, "initializeConversation failed: ${it.message}") }
             if (settings.isLyfclawLoggedIn) {
-                runCatching {
-                    chatService.syncLyfclawBotHistory(_conversationId, settings.lyfclawBotLabel)
+                var attempt = 0
+                val maxAttempts = 3
+                while (currentCoroutineContext().isActive && attempt < maxAttempts) {
+                    attempt++
+                    val ok = runCatching {
+                        chatService.syncLyfclawBotHistory(_conversationId, settings.lyfclawBotLabel)
+                    }.onFailure { Log.w(TAG, "syncLyfclawBotHistory failed ($attempt/$maxAttempts): ${it.message}") }
+                        .getOrDefault(false)
+                    if (ok) break
+                    delay(5_000L * attempt)
                 }
             }
         }
