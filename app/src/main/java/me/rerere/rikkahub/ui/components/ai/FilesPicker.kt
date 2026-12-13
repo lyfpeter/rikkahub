@@ -28,20 +28,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
 import me.rerere.ai.provider.Model
-import me.rerere.ai.provider.ProviderSetting
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Camera01
 import me.rerere.hugeicons.stroke.Files02
 import me.rerere.hugeicons.stroke.Image02
-import me.rerere.hugeicons.stroke.MusicNote03
 import me.rerere.hugeicons.stroke.PaintBoard
-import me.rerere.hugeicons.stroke.Video01
 import me.rerere.rikkahub.R
-import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 
-import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 
 @Composable
@@ -55,14 +50,9 @@ internal fun FilesPicker(
     onDismiss: () -> Unit,
     onTakePic: () -> Unit,
     onPickImage: () -> Unit,
-    onPickVideo: () -> Unit,
-    onPickAudio: () -> Unit,
     onPickFile: () -> Unit,
     onSketch: () -> Unit,
 ) {
-    val settings = LocalSettings.current
-    val provider = chatModel?.findProvider(providers = settings.providers)
-
     // 矮屏上放不下时可以滚动，避免底部的压缩对话等入口被挤出屏幕
     Column(
         modifier = Modifier
@@ -77,10 +67,6 @@ internal fun FilesPicker(
             add(AttachmentAction(HugeIcons.Camera01, R.string.take_picture, onTakePic))
             add(AttachmentAction(HugeIcons.Image02, R.string.photo, onPickImage))
             add(AttachmentAction(HugeIcons.PaintBoard, R.string.sketch, onSketch))
-            if (provider != null && provider is ProviderSetting.Google) {
-                add(AttachmentAction(HugeIcons.Video01, R.string.video, onPickVideo))
-                add(AttachmentAction(HugeIcons.MusicNote03, R.string.audio, onPickAudio))
-            }
             add(AttachmentAction(HugeIcons.Files02, R.string.upload_file, onPickFile))
         }
     )
@@ -163,8 +149,7 @@ private fun AttachmentGridPreview() {
         actions = listOf(
             AttachmentAction(HugeIcons.Camera01, R.string.take_picture) {},
             AttachmentAction(HugeIcons.Image02, R.string.photo) {},
-            AttachmentAction(HugeIcons.Video01, R.string.video) {},
-            AttachmentAction(HugeIcons.MusicNote03, R.string.audio) {},
+            AttachmentAction(HugeIcons.PaintBoard, R.string.sketch) {},
             AttachmentAction(HugeIcons.Files02, R.string.upload_file) {},
         ),
         modifier = Modifier.padding(16.dp),

@@ -50,10 +50,9 @@ class PreferenceStoreV5MigrationTest {
     }
 
     @Test
-    fun `balance option on other types is dropped`() {
+    fun `balance option on non-migrated provider json is dropped`() {
         val json = """[
-            {"type":"google","balanceOption":{"enabled":true,"apiPath":"/credits","resultPath":"x"}},
-            {"type":"claude","balanceOption":{"enabled":true,"apiPath":"/credits","resultPath":"x"}}
+            {"type":"google","balanceOption":{"enabled":true,"apiPath":"/credits","resultPath":"x"}}
         ]"""
 
         val raw = JsonInstant.parseToJsonElement(migrateProvidersQuotaQuery(json)).jsonArray.map { it.jsonObject }
@@ -61,15 +60,12 @@ class PreferenceStoreV5MigrationTest {
             assertFalse("balanceOption" in it)
             assertFalse("quotaQuery" in it)
         }
-        val (google, claude) = migrate(json)
-        assertEquals(ProviderSetting.Google().quotaQuery, (google as ProviderSetting.Google).quotaQuery)
-        assertEquals(ProviderSetting.Claude().quotaQuery, (claude as ProviderSetting.Claude).quotaQuery)
     }
 
     @Test
     fun `provider override nested in models is migrated`() {
         val (provider) = migrate(
-            """[{"type":"claude","models":[{"modelId":"m","providerOverwrite":
+            """[{"type":"openai","models":[{"modelId":"m","providerOverwrite":
                 {"type":"openai","balanceOption":{"enabled":true,"apiPath":"/credits","resultPath":"total"}}}]}]"""
         )
 

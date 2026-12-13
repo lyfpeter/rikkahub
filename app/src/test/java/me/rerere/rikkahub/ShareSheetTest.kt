@@ -44,53 +44,6 @@ class ShareSheetTest {
     }
 
     @Test
-    fun `decode should restore Google provider correctly`() {
-        val originalId = Uuid.random()
-        val original = ProviderSetting.Google(
-            id = originalId,
-            enabled = true,
-            name = "Test Google",
-            models = emptyList(),
-            apiKey = "test-google-key",
-            baseUrl = "https://generativelanguage.googleapis.com/v1beta",
-            vertexAI = false
-        )
-
-        val encoded = original.encodeForShare()
-        val decoded = decodeProviderSetting(encoded)
-
-        assertTrue(decoded is ProviderSetting.Google)
-        val decodedGoogle = decoded as ProviderSetting.Google
-        assertEquals(originalId, decodedGoogle.id)
-        assertEquals("Test Google", decodedGoogle.name)
-        assertEquals("test-google-key", decodedGoogle.apiKey)
-        assertEquals(false, decodedGoogle.vertexAI)
-    }
-
-    @Test
-    fun `decode should restore Claude provider correctly`() {
-        val originalId = Uuid.random()
-        val original = ProviderSetting.Claude(
-            id = originalId,
-            enabled = false,
-            name = "Test Claude",
-            models = emptyList(),
-            apiKey = "test-claude-key",
-            baseUrl = "https://api.anthropic.com/v1"
-        )
-
-        val encoded = original.encodeForShare()
-        val decoded = decodeProviderSetting(encoded)
-
-        assertTrue(decoded is ProviderSetting.Claude)
-        val decodedClaude = decoded as ProviderSetting.Claude
-        assertEquals(originalId, decodedClaude.id)
-        assertEquals("Test Claude", decodedClaude.name)
-        assertEquals("test-claude-key", decodedClaude.apiKey)
-        assertEquals(false, decodedClaude.enabled)
-    }
-
-    @Test
     fun `decode should handle quota query`() {
         val query = QuotaQuery(
             enabled = true,
@@ -150,15 +103,15 @@ class ShareSheetTest {
                 apiKey = "key1",
                 baseUrl = "url1"
             ),
-            ProviderSetting.Google(
-                name = "Google Test",
+            ProviderSetting.OpenAI(
+                name = "OpenAI Test 2",
                 apiKey = "key2",
-                vertexAI = true,
-                projectId = "project-123"
+                baseUrl = "https://generativelanguage.googleapis.com/v1beta"
             ),
-            ProviderSetting.Claude(
-                name = "Claude Test",
-                apiKey = "key3"
+            ProviderSetting.OpenAI(
+                name = "Claude Compatible",
+                apiKey = "key3",
+                baseUrl = "https://api.anthropic.com/v1"
             )
         )
 

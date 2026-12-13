@@ -36,8 +36,6 @@ import kotlin.uuid.Uuid
 internal data class ChatAttachmentPickerActions(
     val onTakePicture: () -> Unit,
     val onPickImage: () -> Unit,
-    val onPickVideo: () -> Unit,
-    val onPickAudio: () -> Unit,
     val onPickFile: () -> Unit,
     val onSketch: () -> Unit,
 )
@@ -120,22 +118,6 @@ internal fun rememberChatAttachmentPickerActions(
             }
         }
 
-    val videoPickerLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { selectedUris ->
-            if (selectedUris.isNotEmpty()) {
-                inputState.addVideos(filesManager.createChatFilesByContents(selectedUris))
-                onAttachmentAdded()
-            }
-        }
-
-    val audioPickerLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { selectedUris ->
-            if (selectedUris.isNotEmpty()) {
-                inputState.addAudios(filesManager.createChatFilesByContents(selectedUris))
-                onAttachmentAdded()
-            }
-        }
-
     val filePickerLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) {
@@ -185,8 +167,6 @@ internal fun rememberChatAttachmentPickerActions(
     return ChatAttachmentPickerActions(
         onTakePicture = onTakePicture,
         onPickImage = { imagePickerLauncher.launch("image/*") },
-        onPickVideo = { videoPickerLauncher.launch("video/*") },
-        onPickAudio = { audioPickerLauncher.launch("audio/*") },
         onPickFile = { filePickerLauncher.launch(arrayOf("*/*")) },
         onSketch = { showSketch = true },
     )
