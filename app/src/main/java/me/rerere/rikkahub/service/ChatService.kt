@@ -1066,15 +1066,23 @@ class ChatService(
      *
      * 后端 node 结构：`{ messages: [ { role, parts: [...] } ] }`，
      * parts 的 `type` 为 text / reasoning / tool，tool 的 output 又是嵌套的 parts 数组。
+     *
+     * 实时 node_update 单条 assistant 时 [LyfclawNodeAggregate] 无损直通；若服务端
+     * 未来在一条 node 里 flush 多条 assistant（幂等回放帧同快照形状），同样聚成一条
+     * ——实时与回放口径统一（2026-12-13 刷屏修复）。
      */
     private fun mapLyfclawNodeParts(node: JsonObject?): List<UIMessagePart> {
-        val messages = node?.get("messages")?.jsonArray ?: return emptyList()
-        val assistant = messages.asReversed()
-            .mapNotNull { it as? JsonObject }
-            .firstOrNull { it["role"]?.jsonPrimitive?.contentOrNull == "assistant" }
-            ?: return emptyList()
-        val parts = assistant["parts"]?.jsonArray ?: return emptyList()
-        return parts.mapNotNull { part -> (part as? JsonObject)?.let(::mapLyfclawPart) }
+        val candidates = LyfclawNodeAggregate.candidates(
+            node,
+            mapPart = ::mapLyfclawPart,
+            parseEpoch = { raw ->
+                // 实时帧不要求 createdAt（缺省 0.0 即可通过聚合器），聚合结果不受影响
+                parseEpochSeconds(raw) ?: 0.0
+            },
+            isMeaningful = { true },
+        )
+        return candidates.lastOrNull { it.second.role == MessageRole.ASSISTANT }?.second?.parts
+            ?: emptyList()
     }
 
     private fun mapLyfclawPart(part: JsonObject): UIMessagePart? =
@@ -1541,36 +1549,22 @@ class ChatService(
     }
 
     /**
-     * 全量快照 → (createdAt 秒, [UIMessage]) 列表：服务端 node 是「一轮里的 user+assistant+tool」，
-     * 拆成逐条消息，便于跨会话按时间合并进同一个对话。role 只认 user/assistant（服务端已把
-     * tool 行改写进 assistant 的 tool part）；parts 空跳过。
+     * 全量快照 → (createdAt 秒, [UIMessage]) 列表：node 级聚合（2026-12-13 历史回拉
+     * 刷屏修复）——node 内所有 assistant 行聚成**一条**（tool → media → 终稿 text），
+     * 与实时 node_update 形状一致；不再逐条拆分（原先一轮 3 迭代回拉成 4-5 条独立
+     * 气泡：bash 卡、send_file 卡、最终回复各自裸露）。
      */
     private fun collectSnapshotMessages(payload: JsonObject?): List<Pair<Double, UIMessage>> {
         val nodes = payload?.get("conversation")?.jsonObject?.get("messageNodes")?.jsonArray
             ?: return emptyList()
-        val out = mutableListOf<Pair<Double, UIMessage>>()
-        for (el in nodes) {
-            val node = el as? JsonObject ?: continue
-            val messages = node["messages"]?.jsonArray ?: continue
-            for (mEl in messages) {
-                val msg = mEl as? JsonObject ?: continue
-                val role = when (msg["role"]?.jsonPrimitive?.contentOrNull) {
-                    "user" -> MessageRole.USER
-                    "assistant" -> MessageRole.ASSISTANT
-                    else -> continue
-                }
-                val parts = msg["parts"]?.jsonArray
-                    ?.mapNotNull { (it as? JsonObject)?.let(::mapLyfclawPart) }
-                    ?: continue
-                if (!lyfclawPartsMeaningful(parts)) continue
-                val epoch = parseEpochSeconds(msg["createdAt"]?.jsonPrimitive?.contentOrNull)
-                    ?: continue
-                val createdAt = kotlinx.datetime.Instant.fromEpochMilliseconds((epoch * 1000).toLong())
-                    .toLocalDateTime(TimeZone.UTC)
-                out.add(epoch to UIMessage(id = Uuid.random(), role = role, parts = parts, createdAt = createdAt))
-            }
+        return nodes.flatMap { el ->
+            LyfclawNodeAggregate.candidates(
+                el as? JsonObject,
+                mapPart = ::mapLyfclawPart,
+                parseEpoch = ::parseEpochSeconds,
+                isMeaningful = ::lyfclawPartsMeaningful,
+            )
         }
-        return out
     }
 
     /**
@@ -2176,30 +2170,21 @@ class ChatService(
 
     /** 从全量快照 payload（`conversation.messageNodes[]`）里收集 assistant 消息候选。 */
     private fun snapshotAssistantCandidates(payload: JsonObject?): List<Pair<Double, UIMessage>> {
-        val nodes = payload?.get("conversation")?.jsonObject?.get("messageNodes")?.jsonArray
-            ?: return emptyList()
-        return nodes.flatMap { nodeAssistantCandidates(it as? JsonObject) }
+        return collectSnapshotMessages(payload).filter { it.second.role == MessageRole.ASSISTANT }
     }
 
-    /** 从一个节点（`{ messages: [...] }`）里收集 assistant 消息候选：`createdAt`（Unix 秒串）→ 本地消息。 */
+    /**
+     * 从一个节点（`{ messages: [...] }`）里收集候选：user 直出、assistant 按 node 级
+     * 聚合（一轮一条，见 [LyfclawNodeAggregate]）。实时 node_update 本就单条 assistant
+     * （形状不变形）；订阅流回放的 node（幂等回放帧）与服务端快照同形，同样受益。
+     */
     private fun nodeAssistantCandidates(node: JsonObject?): List<Pair<Double, UIMessage>> {
-        val messages = node?.get("messages")?.jsonArray ?: return emptyList()
-        return messages.mapNotNull { el ->
-            val msg = el as? JsonObject ?: return@mapNotNull null
-            if (msg["role"]?.jsonPrimitive?.contentOrNull != "assistant") return@mapNotNull null
-            val parts = msg["parts"]?.jsonArray
-                ?.mapNotNull { (it as? JsonObject)?.let(::mapLyfclawPart) }
-                ?: return@mapNotNull null
-            if (!lyfclawPartsMeaningful(parts)) return@mapNotNull null
-            val epoch = parseEpochSeconds(msg["createdAt"]?.jsonPrimitive?.contentOrNull)
-                ?: return@mapNotNull null
-            // 把后端时间落进消息本体（否则默认成「现在」，排序/水位全乱）
-            val createdAt = kotlinx.datetime.Instant.fromEpochMilliseconds((epoch * 1000).toLong())
-                .toLocalDateTime(TimeZone.UTC)
-            epoch to UIMessage(
-                id = Uuid.random(), role = MessageRole.ASSISTANT, parts = parts, createdAt = createdAt,
-            )
-        }
+        return LyfclawNodeAggregate.candidates(
+            node,
+            mapPart = ::mapLyfclawPart,
+            parseEpoch = ::parseEpochSeconds,
+            isMeaningful = ::lyfclawPartsMeaningful,
+        ).filter { it.second.role == MessageRole.ASSISTANT }
     }
 
     /** 当前 UTC 时刻的 Unix 秒字符串（与后端 `createdAt` 同形，可比）。 */
