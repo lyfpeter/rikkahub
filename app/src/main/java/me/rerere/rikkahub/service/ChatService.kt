@@ -1260,19 +1260,19 @@ class ChatService(
      * 回复，因此**保留服务端没有的本地消息**（按 role + 文本签名去重），避免把最新回复冲掉。
      * 首次登录进入的固定窗口还没落库也能导入（不依赖数据库行）；有在途生成时本轮跳过。
      */
-    suspend fun syncLyfclawBotHistory(conversationId: Uuid, botLabel: String) {
-        val svc = lyfclawChatService ?: return
+    suspend fun syncLyfclawBotHistory(conversationId: Uuid, botLabel: String): Boolean {
+        val svc = lyfclawChatService ?: return false
         val settings = settingsStore.awaitLoaded()
-        if (!settings.isLyfclawLoggedIn || botLabel.isBlank()) return
+        if (!settings.isLyfclawLoggedIn || botLabel.isBlank()) return false
         val botId = resolveLyfclawBotId(conversationId, botLabel) ?: run {
             Log.w(TAG, "syncLyfclawBotHistory: 解析不到 bot_id（bot_label=$botLabel），跳过")
-            return
+            return false
         }
         val summaries = runCatching { svc.listSessions(botId, limit = 200) }.getOrElse { e ->
             Log.w(TAG, "syncLyfclawBotHistory: listSessions failed: ${e.message}")
-            return
+            return false
         }
-        if (summaries.isEmpty()) return
+        if (summaries.isEmpty()) return false
 
         // 群会话不合并 1:1 历史（群用独立的 grp 键，transcript 不同）。
         // 首次登录进入的固定窗口还没落库，所以优先读内存会话、取不到再看数据库。
@@ -1280,7 +1280,7 @@ class ChatService(
             withLoadedSession(conversationId, createIfMissing = false) { it.state.value.config }
         }.getOrNull()
             ?: withContext(Dispatchers.IO) { conversationRepo.getConversationById(conversationId)?.config }
-        if (!groupConfig?.groupMemberBotLabels.isNullOrEmpty()) return
+        if (!groupConfig?.groupMemberBotLabels.isNullOrEmpty()) return false
 
         // 每个 bot 的会话数可能不少，逐个串行拉快照会让首屏等太久：限并发拉取。
         val merged = coroutineScope {
@@ -1295,7 +1295,10 @@ class ChatService(
                 }
             }.awaitAll().flatten().sortedBy { it.first }
         }
-        if (merged.isEmpty()) return
+        if (merged.isEmpty()) {
+            Log.w(TAG, "syncLyfclawBotHistory: 快照全空（会话数=${summaries.size}），视为失败待重试")
+            return false
+        }
         val watermark = epochStr(merged.maxOf { it.first })
 
         withLoadedSession<Unit>(conversationId, createIfMissing = false) { session ->
@@ -1336,6 +1339,7 @@ class ChatService(
                 session.flush()
             }
         }
+        return true
     }
 
     /**
@@ -1716,17 +1720,14 @@ class ChatService(
      * 后端主动投递的结果**实时**并入本地会话。
      *
      * 仅在聊天页打开期间运行：由 [ChatVM] 在 `viewModelScope` 中启动，页面关闭随作用域取消。
-     * 会话键来自 `ConversationConfig.lyfclawSessionId`（由 [persistLyfclawSession] 落库）；
+     * 会话键优先取本窗口的直聊 dm 键（[resolveLyfclawSubscribeKey]），历史遗留的
+     * [ConversationConfig.lyfclawSessionId]（grp 群键 / 定时任务键）兜底；
      * 尚未拿到时轮询等待，拿到后按断线退避自动重连（后端连接自带 keepalive）。
      */
     suspend fun subscribeLyfclawPush(conversationId: Uuid) {
         val svc = lyfclawChatService ?: return
         while (currentCoroutineContext().isActive) {
-            val sessionId = runCatching {
-                withLoadedSession(conversationId, createIfMissing = false) {
-                    it.state.value.config?.lyfclawSessionId
-                }
-            }.getOrNull()
+            val sessionId = resolveLyfclawSubscribeKey(conversationId)
             if (sessionId.isNullOrBlank()) {
                 // 会话键还没落库（通常是本机首次发消息前）：稍后再看
                 delay(2_000)
@@ -1764,6 +1765,35 @@ class ChatService(
     private fun reconnectDelayMillis(attempt: Long): Long =
         minOf(30_000L, 1_000L * (1L shl attempt.toInt().coerceAtMost(5)))
 
+    /**
+     * 常驻订阅的会话键：本窗口的直聊 dm 键（`bot:<botId>:conv:<dm-cid>`）优先，
+     * 历史遗留的 [ConversationConfig.lyfclawSessionId]（可能是 grp 群键 / 定时任务键）兜底。
+     *
+     * 背景（2026-12-13 安卓端历史缺失）：lyfclawSessionId 一旦被旧 grp 键占据，
+     * 常驻流自我强化（grp 流的 Meta 又把 grp 键写回），实时帧/订阅快照永远订在
+     * 与本窗口聊天内容（`lyfclawConversationId`）无关的会话上——发送瞬间之外的内容
+     * 全部丢失。dm 键与发送路径（[ensureLyfclawConversationId]）同源，未发送过的
+     * 新窗口回落旧字段（兼容）。
+     */
+    private suspend fun resolveLyfclawSubscribeKey(conversationId: Uuid): String? {
+        val botLabel = settingsStore.settingsFlow.value.lyfclawBotLabel
+        val dmKey = runCatching {
+            withLoadedSession(conversationId, createIfMissing = false) {
+                val cfg = it.state.value.config
+                val dmCid = cfg?.lyfclawConversationId?.takeIf { c -> c.isNotBlank() }
+                dmCid?.let { _ -> resolveLyfclawBotId(conversationId, botLabel) }
+                    ?.takeIf { id -> !id.isBlank() }
+                    ?.let { id -> "bot:$id:conv:$dmCid" }
+            }
+        }.getOrNull()
+        if (!dmKey.isNullOrBlank()) return dmKey
+        return runCatching {
+            withLoadedSession(conversationId, createIfMissing = false) {
+                it.state.value.config?.lyfclawSessionId
+            }
+        }.getOrNull()
+    }
+
     /** 每个订阅流的最近修订号（session_id → rev）；跳号 ⇒ 全量回拉而非补洞。 */
     private val lastSessionRev = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -1796,12 +1826,15 @@ class ChatService(
             is LyfclawSseEvent.NodeUpdate ->
                 mergeLyfclawMessages(conversationId, nodeAssistantCandidates(event.node))
             is LyfclawSseEvent.Meta ->
+                // 只推水位，不覆写 lyfclawSessionId：常驻流可能订在历史遗留的
+                // grp/任务键上，覆写会把错误键钉死在 config 里（2026-12-13 事故）；
+                // 会话键的权威写入点是发送流 Meta（runLyfclawTurn）。
                 withLoadedSession(conversationId, createIfMissing = false) {
-                    persistLyfclawSession(it, event.sessionId, event.conversationId)
+                    persistLyfclawPushWatermark(it)
                 }
             is LyfclawSseEvent.Done ->
                 withLoadedSession(conversationId, createIfMissing = false) {
-                    persistLyfclawSession(it, event.sessionId)
+                    persistLyfclawPushWatermark(it)
                 }
             is LyfclawSseEvent.Approval ->
                 applyRemoteApprovalEvent(conversationId, event)
@@ -1907,6 +1940,20 @@ class ChatService(
         if (newSessionId != null && newSessionId != prevSessionId) {
             lazyPushManager?.value?.onSessionIdUpdated(session.state.value.id, newSessionId)
         }
+    }
+
+    /** 常驻推送流的水位推进（不改会话键：防 grp 遗留键自我强化，见 applyLyfclawPush）。 */
+    private suspend fun persistLyfclawPushWatermark(session: ConversationSession) {
+        val incarnation = session.incarnation
+        val now = nowEpochStr()
+        session.updateMetadata(
+            transform = { conv ->
+                val config = conv.config ?: return@updateMetadata conv
+                conv.copy(config = config.copy(lyfclawSyncedAt = maxEpoch(config.lyfclawSyncedAt, now)))
+            },
+            persist = conversationRepo::updateConversationConfig,
+            expectedIncarnation = incarnation,
+        )
     }
 
     /**
