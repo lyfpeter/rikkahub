@@ -77,6 +77,10 @@ val dataSourceModule = module {
         get<AppDatabase>().outboxMessageDao()
     }
 
+    single {
+        get<AppDatabase>().lyfclawSnapshotCacheDao()
+    }
+
     // 持久发件箱：发送掉线/进程被杀不丢轮（openclaw 对齐 2026-12-06）
     single { OutboxManager(get()) }
 

@@ -123,6 +123,8 @@ class ChatService(
     private val lazyPushManager: kotlin.Lazy<LyfclawPushManager>? = null,
     // 持久发件箱：掉线/被杀不丢轮（openclaw 对齐 2026-12-06）
     private val outboxManager: OutboxManager? = null,
+    // lyfclaw 快照缓存 DAO：历史回拉按指纹按需拉取（2026-12-14）
+    private val lyfclawSnapshotCacheDao: me.rerere.rikkahub.data.db.dao.LyfclawSnapshotCacheDAO? = null,
 ) {
     init {
         // 冷启动：把上次进程被杀时未派发的消息回灌内存队列。
@@ -1267,8 +1269,18 @@ class ChatService(
      * `createdAt` 排序合并进这一个对话窗口。服务端的历史是权威，但快照可能滞后于刚在本机产生的
      * 回复，因此**保留服务端没有的本地消息**（按 role + 文本签名去重），避免把最新回复冲掉。
      * 首次登录进入的固定窗口还没落库也能导入（不依赖数据库行）；有在途生成时本轮跳过。
+     *
+     * 按需拉取（2026-12-14）：`listSessions` 摘要里的指纹（updated_at + message_count +
+     * turn_count）跟上次缓存一致时会话没变，直接用缓存的快照原文，只有变了的会话才重新拉
+     * ——每次进页从「N 次全量快照」降到「1 次 list + 0~少数冷会话」。缓存条目带过滤规则
+     * 版本（[LYFCLAW_FILTER_VERSION]），服务端 user-visible 过滤规则升级后版本不一致即失效。
+     * [force] = true 绕过缓存全量重拉（分支切换 / rev 跳号后的显式回拉用）。
      */
-    suspend fun syncLyfclawBotHistory(conversationId: Uuid, botLabel: String): Boolean {
+    suspend fun syncLyfclawBotHistory(
+        conversationId: Uuid,
+        botLabel: String,
+        force: Boolean = false,
+    ): Boolean {
         val svc = lyfclawChatService ?: return false
         val settings = settingsStore.awaitLoaded()
         if (!settings.isLyfclawLoggedIn || botLabel.isBlank()) return false
@@ -1290,6 +1302,20 @@ class ChatService(
             ?: withContext(Dispatchers.IO) { conversationRepo.getConversationById(conversationId)?.config }
         if (!groupConfig?.groupMemberBotLabels.isNullOrEmpty()) return false
 
+        // 快照缓存（可用时）：指纹一致 → 直接用缓存 JSON，不再发 SSE 快照请求。
+        val cacheDao = lyfclawSnapshotCacheDao
+        val cachedBySession: Map<String, me.rerere.rikkahub.data.db.entity.LyfclawSnapshotCacheEntity> =
+            if (cacheDao == null || force) {
+                emptyMap()
+            } else {
+                summaries.associate { s ->
+                    s.id to runCatching {
+                        withContext(Dispatchers.IO) { cacheDao.get(s.id) }
+                    }.getOrNull()
+                }.filterValues { it != null }.mapValues { it.value!! }
+            }
+        var cacheHits = 0
+
         // 每个 bot 的会话数可能不少，逐个串行拉快照会让首屏等太久：限并发拉取。
         val merged = coroutineScope {
             val gate = Semaphore(8)
@@ -1297,11 +1323,42 @@ class ChatService(
                 async(Dispatchers.IO) {
                     if (!isImportableLyfclawConversation(s.id, botId)) return@async emptyList()
                     gate.withPermit {
+                        cachedBySession[s.id]?.takeIf { cached ->
+                            cached.filterVersion == LYFCLAW_FILTER_VERSION &&
+                                cached.updatedAt == s.updatedAt &&
+                                cached.messageCount == s.messageCount &&
+                                cached.turnCount == s.turnCount
+                        }?.let { cached ->
+                            cacheHits++
+                            return@withPermit parseCachedSnapshot(cached.snapshotJson)
+                        }
                         val payload = loadLyfclawSnapshot(s.id) ?: return@withPermit emptyList()
+                        if (cacheDao != null) {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    cacheDao.upsert(
+                                        me.rerere.rikkahub.data.db.entity.LyfclawSnapshotCacheEntity(
+                                            sessionId = s.id,
+                                            botId = botId,
+                                            updatedAt = s.updatedAt,
+                                            messageCount = s.messageCount,
+                                            turnCount = s.turnCount,
+                                            filterVersion = LYFCLAW_FILTER_VERSION,
+                                            snapshotJson = payload.toString(),
+                                        ),
+                                    )
+                                }
+                            }.onFailure { e ->
+                                Log.w(TAG, "syncLyfclawBotHistory: 缓存写入失败（${s.id}）: ${e.message}")
+                            }
+                        }
                         collectSnapshotMessages(payload)
                     }
                 }
             }.awaitAll().flatten().sortedBy { it.first }
+        }
+        if (cacheHits > 0) {
+            Log.i(TAG, "syncLyfclawBotHistory: 命中缓存 $cacheHits/${summaries.size} 会话（force=$force）")
         }
         if (merged.isEmpty()) {
             Log.w(TAG, "syncLyfclawBotHistory: 快照全空（会话数=${summaries.size}），视为失败待重试")
@@ -1368,8 +1425,10 @@ class ChatService(
         runCatching { svc.switchBranch(sessionId, branchId) }
             .onFailure { e -> Log.w(TAG, "switchLyfclawBranch failed: ${e.message}") }
             .getOrElse { return false }
-        // 全量回拉：本地窗口立即对齐新分支链（不等订阅流跳号）
-        runCatching { syncLyfclawBotHistory(conversationId, resolveLyfclawBotLabel()) }
+        // 全量回拉：本地窗口立即对齐新分支链（不等订阅流跳号）。
+        // force：分支切换只 bump rev、不动 message_count/updated_at，指纹不变，
+        // 按需缓存会误命中旧分支的快照，必须绕过。
+        runCatching { syncLyfclawBotHistory(conversationId, resolveLyfclawBotLabel(), force = true) }
             .onFailure { Log.w(TAG, "switchLyfclawBranch 回拉失败: ${it.message}") }
         return true
     }
@@ -1538,6 +1597,27 @@ class ChatService(
             runCatching { svc.subscribeSession(sessionId).first() }.getOrNull()
         } ?: return null
         return (first as? LyfclawSseEvent.Snapshot)?.payload
+    }
+
+    /**
+     * 服务端 user-visible 过滤规则的客户端版本标记。规则变化（如内部前缀清单增删、
+     * node 聚合口径调整）时 +1：所有缓存条目自动失效，强制重拉一次。
+     * v1 对应 2026-12-14 的 `user_visible_only` 行过滤 + 客户端 node 聚合两层。
+     */
+    companion object {
+        private const val LYFCLAW_FILTER_VERSION = 1
+    }
+
+    /** 缓存的快照 JSON 原文 → 消息列表；解析失败（不应当发生）视为空并丢弃缓存条目。 */
+    private fun parseCachedSnapshot(json: String): List<Pair<Double, UIMessage>> {
+        val payload = runCatching {
+            me.rerere.rikkahub.utils.JsonInstant.parseToJsonElement(json) as? JsonObject
+        }.getOrNull()
+        if (payload == null) {
+            Log.w(TAG, "parseCachedSnapshot: 缓存 JSON 解析失败，走重拉")
+            return emptyList()
+        }
+        return collectSnapshotMessages(payload)
     }
 
     /** 是否属于「当前配置 bot 的直聊会话」：`bot:<botId>:conv:*` 或裸键孤儿；排除 `:user:`/`:external:`。 */
@@ -1809,9 +1889,10 @@ class ChatService(
                 val rev = event.revIfPresent()
                 val jumped = sid?.let { noteSessionRev(it, rev) } == true
                 if (jumped) {
-                    // 跳号：全量回拉对齐（不再信任增量合并的完整性）
+                    // 跳号：全量回拉对齐（不再信任增量合并的完整性）。force 绕过缓存：
+                    // 跳号常由分支切换等「不动消息计数」的变更触发，指纹不变会误命中。
                     Log.w(TAG, "lyfclaw rev 跳号（$sid rev=$rev），触发全量回拉")
-                    runCatching { syncLyfclawBotHistory(conversationId, resolveLyfclawBotLabel()) }
+                    runCatching { syncLyfclawBotHistory(conversationId, resolveLyfclawBotLabel(), force = true) }
                         .onFailure { Log.w(TAG, "rev 跳号回拉失败: ${it.message}") }
                     return
                 }
@@ -2522,6 +2603,11 @@ class ChatService(
         for (s in summaries) {
             runCatching { svc.deleteSession(s.id, s.botLabel.ifBlank { botLabel }) }
                 .onFailure { Log.w(TAG, "deleteLyfclawServerSessions: ${s.id} failed: ${it.message}") }
+        }
+        // 服务端会话删了，快照缓存一并清掉（否则残留行靠 fingerprints 永远命中不了，只会白占库）
+        lyfclawSnapshotCacheDao?.let { dao ->
+            runCatching { withContext(Dispatchers.IO) { dao.deleteByBot(botId) } }
+                .onFailure { Log.w(TAG, "deleteLyfclawServerSessions: 清缓存失败: ${it.message}") }
         }
     }
 
