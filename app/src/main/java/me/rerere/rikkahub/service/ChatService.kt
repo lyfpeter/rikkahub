@@ -1088,16 +1088,11 @@ class ChatService(
                 ?.takeIf { it.isRenderableMediaUrl() }
                 ?.let { UIMessagePart.Image(url = it) }
             // 出站媒体 part（12-10-direct-media）：send_file / send_image 在 direct 上
-            // 以 image/video/document/audio 下发，URL 指向签名下载链接。
-            "video" -> part["url"]?.jsonPrimitive?.contentOrNull
-                ?.takeIf { it.isRenderableMediaUrl() }
-                ?.let { UIMessagePart.Video(url = it) }
-            "audio" -> part["url"]?.jsonPrimitive?.contentOrNull
-                ?.takeIf { it.isRenderableMediaUrl() }
-                ?.let { UIMessagePart.Audio(url = it) }
-            "document" -> part["url"]?.jsonPrimitive?.contentOrNull
-                ?.takeIf { it.isRenderableMediaUrl() }
-                ?.let { url ->
+            // 以 image/video/document/audio 下发，URL 指向签名下载链接；
+            // 有 rel（相对路径）时优先拼自身 base（隧道 / IP 漂移不死链）。
+            "video" -> mediaPartUrl(part)?.let { UIMessagePart.Video(url = it) }
+            "audio" -> mediaPartUrl(part)?.let { UIMessagePart.Audio(url = it) }
+            "document" -> mediaPartUrl(part)?.let { url ->
                     UIMessagePart.Document(
                         url = url,
                         fileName = part["fileName"]?.jsonPrimitive?.contentOrNull
@@ -1130,6 +1125,24 @@ class ChatService(
     /** 客户端可渲染/可下载的媒体 URL：http(s) 或 data URL（本地路径不猜）。 */
     private fun String.isRenderableMediaUrl(): Boolean =
         startsWith("http://") || startsWith("https://") || startsWith("data:")
+
+    /**
+     * 媒体 part 的最终渲染 URL：优先 `rel`（相对下载路径）拼自身 lyfclaw base。
+     * 服务端签发的绝对 `url` 可能指向 LAN IP / 旧主机名——adb reverse、IP 漂移、
+     * HTTPS 反代场景下全是死链；`rel` 与聊天接口同源，聊天可达则媒体必可达
+     * （2026-12-13 服务端事故）。rel 存在但 base 缺失时回落绝对 url。
+     */
+    private fun mediaPartUrl(part: JsonObject): String? {
+        val rel = part["rel"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("/") }
+        if (rel != null) {
+            val rawBase = settingsStore.settingsFlow.value.lyfclawBaseUrl
+            if (rawBase.isNotBlank()) {
+                val base = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(rawBase)
+                if (base.isNotBlank()) return "$base$rel"
+            }
+        }
+        return part["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isRenderableMediaUrl() }
+    }
 
     private fun JsonObject.parseInstant(key: String): Instant? =
         this[key]?.jsonPrimitive?.contentOrNull?.let { raw ->
