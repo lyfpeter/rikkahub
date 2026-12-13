@@ -1,0 +1,21 @@
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_c8f86893c921b6::t_ec08ca0c5c7120 1091-1095
+  s_c8f86893c921b6::t_33cd4912bc81a2 1129-1137,1143-1146
+  s_c8f86893c921b6::t_02afb409ef96f5 1138-1142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "be489ed1a54451ec851ff1ac7a14201ffe200160",
+  "prompts": {},
+  "sessions": {
+    "s_c8f86893c921b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2324b5b3-a8f0-41ce-9f66-aeb5bd79729a",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
