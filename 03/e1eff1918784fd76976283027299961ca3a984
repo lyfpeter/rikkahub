@@ -1,0 +1,20 @@
+app/src/main/java/me/rerere/rikkahub/ui/components/ai/FilesPicker.kt
+  s_c8f86893c921b6::t_fd26ed8d7fc377 66,70-73
+  s_c8f86893c921b6::t_676ff32e8d209e 75-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "03e1eff1918784fd76976283027299961ca3a984",
+  "prompts": {},
+  "sessions": {
+    "s_c8f86893c921b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2324b5b3-a8f0-41ce-9f66-aeb5bd79729a",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
