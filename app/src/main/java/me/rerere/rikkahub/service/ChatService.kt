@@ -1084,9 +1084,10 @@ class ChatService(
             )
             // 用户消息里的图片 part（12-08 direct-media）：回显用户发的图（http/data URL
             // 直接渲染；本地工作区路径在移动端无服务端 URL 可映射，跳过不猜）。
-            "image" -> part["url"]?.jsonPrimitive?.contentOrNull
-                ?.takeIf { it.isRenderableMediaUrl() }
-                ?.let { UIMessagePart.Image(url = it) }
+            // 出站 send_file/send_image 的图片也是 image part：必须和白名单里的媒体一样
+            // 走 mediaPartUrl（rel 优先），否则快照历史重建会退回旧 LAN 绝对 URL 死链
+            // （2026-12-13 Android 实测：更新客户端后图片历史全部不可见）。
+            "image" -> mediaPartUrl(part)?.let { UIMessagePart.Image(url = it) }
             // 出站媒体 part（12-10-direct-media）：send_file / send_image 在 direct 上
             // 以 image/video/document/audio 下发，URL 指向签名下载链接；
             // 有 rel（相对路径）时优先拼自身 base（隧道 / IP 漂移不死链）。
@@ -1295,7 +1296,6 @@ class ChatService(
             }.awaitAll().flatten().sortedBy { it.first }
         }
         if (merged.isEmpty()) return
-        val serverNodes = merged.map { it.second.toMessageNode() }
         val watermark = epochStr(merged.maxOf { it.first })
 
         withLoadedSession<Unit>(conversationId, createIfMissing = false) { session ->
@@ -1307,7 +1307,9 @@ class ChatService(
                     val cfg = bound.config ?: return@updateMetadata conv
                     // 服务端快照可能滞后于刚在本机产生的回复：服务端里没有本地最后一条
                     // assistant 回复时，把本地尾段（最后一条用户消息起）补回去，其余以服务端为准。
-                    val serverMessages = merged.map { it.second }
+                    // 服务端缺媒体的旧轮次补回本地媒体（见 lyfclawCarryLocalMedia）。
+                    val serverMessages = lyfclawCarryLocalMedia(merged.map { it.second }, bound)
+                    val serverNodes = serverMessages.map { it.toMessageNode() }
                     val nodesToApply = if (lyfclawNeedsLocalTail(bound, serverMessages)) {
                         serverNodes + lyfclawLocalTailNodes(bound, serverMessages)
                     } else {
@@ -1417,6 +1419,42 @@ class ChatService(
             else -> null
         }
     }.sorted().joinToString("|")
+
+    /** 媒体 part 判定（与 [mapLyfclawPart] 可渲染类型集合一致）。 */
+    private fun isLyfclawMediaPart(part: UIMessagePart): Boolean =
+        part is UIMessagePart.Image || part is UIMessagePart.Video ||
+            part is UIMessagePart.Audio || part is UIMessagePart.Document
+
+    /**
+     * 服务端快照重建历史时保留本地已有的媒体 part（2026-12-13 Android 实测）：
+     * 媒体落库上线前的轮次服务端 `media_parts` 为空，sync 整段替换会把本地媒体冲掉
+     * ——按 assistant + 规范化正文匹配同一条消息，把本地媒体补回正文之前。
+     * 服务端已有媒体 / 正文为空拿不到稳定匹配键时不动（不猜）。
+     */
+    private fun lyfclawCarryLocalMedia(
+        serverMessages: List<UIMessage>,
+        conv: Conversation,
+    ): List<UIMessage> {
+        val localByText = conv.messageNodes
+            .flatMap { it.messages }
+            .asSequence()
+            .filter { it.role == MessageRole.ASSISTANT }
+            .mapNotNull { msg ->
+                val media = msg.parts.filter(::isLyfclawMediaPart)
+                val text = normalizeMergeText(lyfclawMessageText(msg))
+                if (media.isEmpty() || text.isEmpty()) null else text to media
+            }
+            .toMap()
+        if (localByText.isEmpty()) return serverMessages
+        return serverMessages.map { msg ->
+            if (msg.role != MessageRole.ASSISTANT || msg.parts.any(::isLyfclawMediaPart)) {
+                return@map msg
+            }
+            val media = localByText[normalizeMergeText(lyfclawMessageText(msg))]
+                ?: return@map msg
+            msg.copy(parts = media + msg.parts)
+        }
+    }
 
     /**
      * 服务端快照里是否已经包含本地最后一条 assistant 回复。
