@@ -1,0 +1,27 @@
+app/src/test/java/me/rerere/rikkahub/data/datastore/PreferenceStoreV5MigrationTest.kt
+  s_c8f86893c921b6::t_5da0280acc3fa9 53,55,68
+app/src/main/java/me/rerere/rikkahub/ui/components/ui/ShareSheet.kt
+  s_c8f86893c921b6::t_360a8989704393 96,113
+app/src/main/java/me/rerere/rikkahub/data/sync/importer/ChatboxImporter.kt
+  s_c8f86893c921b6::t_b8fd71840f800d 184-186,192,198,204
+app/src/main/java/me/rerere/rikkahub/ui/components/ai/FilesPicker.kt
+  s_c8f86893c921b6::t_51cbdd4058f8d8 152
+app/src/test/java/me/rerere/rikkahub/ShareSheetTest.kt
+  s_c8f86893c921b6::t_e6fdb62a75d906 106-107,109,111-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "764a5d6a7e9ebf404555350a20d41d1e7149ce68",
+  "prompts": {},
+  "sessions": {
+    "s_c8f86893c921b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2324b5b3-a8f0-41ce-9f66-aeb5bd79729a",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
