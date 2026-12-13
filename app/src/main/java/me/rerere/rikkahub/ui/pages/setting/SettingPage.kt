@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,6 +45,7 @@ import me.rerere.hugeicons.stroke.Alert01
 import me.rerere.hugeicons.stroke.Book03
 import me.rerere.hugeicons.stroke.Clapping01
 import me.rerere.hugeicons.stroke.Database02
+import me.rerere.hugeicons.stroke.Earth
 import me.rerere.hugeicons.stroke.GlobalSearch
 import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.ImageUpload
@@ -68,6 +70,7 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.rememberColorMode
 import me.rerere.rikkahub.ui.theme.ColorMode
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.utils.openUrl
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -189,6 +192,13 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                 val contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 val loggedIn = settings.isLyfclawLoggedIn
                 var showServerDialog by remember { mutableStateOf(false) }
+                val context = LocalContext.current
+                // Web 客户端地址 = 服务地址 + /app；空地址时点击先去配置服务地址。
+                val webClientUrl = remember(settings.lyfclawBaseUrl) {
+                    normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+                        .takeIf { it.isNotBlank() }
+                        ?.let { "$it/app" }
+                }
                 CardGroup(
                     title = { Text("lyfclaw") },
                 ) {
@@ -231,6 +241,27 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         headlineContent = {
                             Text(if (loggedIn) settings.lyfclawUsername.ifBlank { "lyfclaw" } else "登录 lyfclaw")
                         },
+                    )
+                    // 一键打开 Web 客户端（浏览器/Custom Tabs；Web 登录态与 App 独立）
+                    item(
+                        onClick = {
+                            if (webClientUrl == null) {
+                                showServerDialog = true
+                            } else {
+                                context.openUrl(webClientUrl)
+                            }
+                        },
+                        leadingContent = {
+                            CardGroupIcon(
+                                HugeIcons.Earth,
+                                containerColor = containerColor,
+                                contentColor = contentColor,
+                            )
+                        },
+                        supportingContent = {
+                            Text(webClientUrl ?: "请先配置服务地址")
+                        },
+                        headlineContent = { Text("打开 Web 客户端") },
                     )
                     // 工作区 / 定时任务入口已移至主页「发现」tab，此处不再重复展示
                 }
