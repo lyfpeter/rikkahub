@@ -74,6 +74,14 @@ data class LyfclawMcpState(
     val limits: JsonObject? = null,
 )
 
+/** `POST /api/tenant/web-sso/ticket` 的响应：60 秒单次 Web 免登票据。 */
+@Serializable
+data class LyfclawWebSsoTicket(
+    val ticket: String = "",
+    @SerialName("expires_at") val expiresAt: Long = 0,
+    @SerialName("expires_in") val expiresIn: Int = 0,
+)
+
 /** `GET /api/tenant/usage/summary`：套餐上限 / 配额快照 / 月度预算。 */
 @Serializable
 data class LyfclawUsageSummary(
@@ -296,6 +304,23 @@ class LyfclawCapabilitiesClient(
         }
         val body = execute(get("/api/tenant/usage/metrics?$query"), "Get usage metrics")
         json.decodeFromString(LyfclawUsageReport.serializer(), body)
+    }
+
+    // ---- Web 免登 SSO ----
+
+    /**
+     * 用当前 Bearer 换一枚 60 秒单次 Web 登录票据（`POST /api/tenant/web-sso/ticket`）。
+     *
+     * 空票据视为失败（抛出异常），由调用方回退打开 `/app` 登录页。
+     */
+    suspend fun createWebSsoTicket(): String = withContext(Dispatchers.IO) {
+        val body = execute(
+            post("/api/tenant/web-sso/ticket", buildJsonObject {}),
+            "Create web SSO ticket",
+        )
+        val ticket = json.decodeFromString(LyfclawWebSsoTicket.serializer(), body).ticket
+        if (ticket.isBlank()) throw IllegalStateException("Empty web SSO ticket")
+        ticket
     }
 
     // ---- App 更新 ----

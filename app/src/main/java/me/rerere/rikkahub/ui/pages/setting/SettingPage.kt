@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Alert01
 import me.rerere.hugeicons.stroke.Book03
@@ -193,12 +196,13 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                 val loggedIn = settings.isLyfclawLoggedIn
                 var showServerDialog by remember { mutableStateOf(false) }
                 val context = LocalContext.current
-                // Web 客户端地址 = 服务地址 + /app；空地址时点击先去配置服务地址。
-                val webClientUrl = remember(settings.lyfclawBaseUrl) {
+                // Web 客户端基址 = 服务地址；空地址时点击先去配置服务地址。
+                val webClientBase = remember(settings.lyfclawBaseUrl) {
                     normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
                         .takeIf { it.isNotBlank() }
-                        ?.let { "$it/app" }
                 }
+                val webClientUrl = webClientBase?.let { "$it/app" }
+                val webSsoScope = rememberCoroutineScope()
                 CardGroup(
                     title = { Text("lyfclaw") },
                 ) {
@@ -242,13 +246,23 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                             Text(if (loggedIn) settings.lyfclawUsername.ifBlank { "lyfclaw" } else "登录 lyfclaw")
                         },
                     )
-                    // 一键打开 Web 客户端（浏览器/Custom Tabs；Web 登录态与 App 独立）
+                    // 一键打开 Web 客户端（浏览器/Custom Tabs）：已登录时先换一次性 SSO 票据免登，
+                    // 未登录 / 取票失败回退到 /app 登录页；Web 登录态与 App 会话各自独立。
                     item(
                         onClick = {
-                            if (webClientUrl == null) {
+                            val base = webClientBase
+                            if (base == null) {
                                 showServerDialog = true
+                            } else if (!loggedIn) {
+                                context.openUrl("$base/app")
                             } else {
-                                context.openUrl(webClientUrl)
+                                webSsoScope.launch {
+                                    val url = runCatching {
+                                        val ticket = vm.createWebSsoTicket()
+                                        "$base/app/sso#ticket=${Uri.encode(ticket)}"
+                                    }.getOrElse { "$base/app" }
+                                    context.openUrl(url)
+                                }
                             }
                         },
                         leadingContent = {
