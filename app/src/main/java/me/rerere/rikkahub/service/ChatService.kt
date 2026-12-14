@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.service
 
 import android.app.Application
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
@@ -230,6 +231,9 @@ class ChatService(
 
     fun getProcessingStatusFlow(conversationId: Uuid): StateFlow<String?> =
         sessionManager.getProcessingStatusFlow(conversationId)
+
+    fun getProjectionFlow(conversationId: Uuid): StateFlow<me.rerere.ai.ui.projection.ChatProjection?> =
+        sessionManager.getProjectionFlow(conversationId)
 
     fun getReplyMessageIdFlow(conversationId: Uuid): StateFlow<Uuid?> =
         sessionManager.getReplyMessageIdFlow(conversationId)
@@ -779,6 +783,17 @@ class ChatService(
                 }
             }
 
+            // M3 投影层：node parts 另行喂给 Projector 产出「活动摘要 + 卡片」快照到
+            // session.projection（live 轮 UI 消费 headline，防高频工具走马灯）。
+            // renderParts 主路径不动——投影流被清 null 时 UI 自动回退既有逐卡渲染
+            //（回退开关语义：无需配置项，projection==null 即回退）。
+            val projector = me.rerere.ai.ui.projection.ChatEventProjector(
+                clock = { SystemClock.elapsedRealtime() },
+            )
+            fun publishProjection() {
+                session.projection.value = projector.snapshot()
+            }
+
             flow.collect { event ->
                 when (event) {
                     is LyfclawSseEvent.Meta -> {
@@ -793,6 +808,8 @@ class ChatService(
                                 renderParts(listOf(UIMessagePart.Text(accumulatedText.toString())))
                             }
                         }
+                        // 节律驱动：delta 帧高频到达，顺带推进 headline 状态机时钟
+                        if (projector.tick()) publishProjection()
                     }
                     is LyfclawSseEvent.Tool -> {
                         // 工具进度由 node_update 承载（结构化 part），此处无需单独处理
@@ -804,6 +821,17 @@ class ChatService(
                             lastNodeParts = parts
                             renderParts(parts)
                         }
+                        // 未知 part type 观测（M3-e）：node 原始 parts 的 type 清单
+                        val rawTypes = event.node?.get("messages")?.jsonArray
+                            ?.flatMap { msg -> msg.jsonObject["parts"]?.jsonArray ?: emptyList() }
+                            ?.mapNotNull { it.jsonObject["type"]?.jsonPrimitive?.contentOrNull }
+                            .orEmpty()
+                        val diff = projector.ingestTurnParts(
+                            turnId = event.nodeId,
+                            parts = parts,
+                            rawPartTypes = rawTypes,
+                        )
+                        if (diff.projectionChanged) publishProjection()
                     }
                     is LyfclawSseEvent.Done -> {
                         // 优先用最后一份 node parts；否则退回最终文本
@@ -812,6 +840,14 @@ class ChatService(
                                 if (event.text.isNotBlank()) event.text else accumulatedText.toString()
                             ))
                         renderParts(parts)
+                        // 轮结束：投影转终态收尾后清空（UI 回退既有的 ChainOfThought 渲染）
+                        projector.endTurn()
+                        // M3-e 观测：未知 part 类型计数（服务端新增 part type 的演进数据）
+                        projector.unknownPartTypeCounts().takeIf { it.isNotEmpty() }?.let { counts ->
+                            Log.i(TAG, "lyfclaw unknown part types this turn: $counts")
+                        }
+                        publishProjection()
+                        session.projection.value = null
                         // 回复已渲染到本地，推进水位把它挡在订阅快照之外，防止重复并入
                         persistLyfclawSession(session, event.sessionId)
                         session.flush()
@@ -825,9 +861,11 @@ class ChatService(
                     }
                     is LyfclawSseEvent.Error -> {
                         reportFailure(session, Exception(event.message), R.string.error_title_send_message)
+                        session.projection.value = null
                         return@collect
                     }
                     is LyfclawSseEvent.Cancelled -> {
+                        session.projection.value = null
                         session.flush()
                         return@collect
                     }
@@ -848,6 +886,8 @@ class ChatService(
             return TurnResult.Finished(awaitingApproval = false)
         } catch (e: Exception) {
             e.printStackTrace()
+            // 异常路径同样清投影（防 live 头条残留阻塞 UI 回退）
+            session.projection.value = null
             reportFailure(session, e, R.string.error_title_send_message)
             return TurnResult.Failed
         }
@@ -880,6 +920,17 @@ class ChatService(
             var lastNodeParts: List<UIMessagePart>? = null
             val accumulatedText = StringBuilder()
 
+            // M3 投影层（群聊版）：Speaker 事件为轮边界——旧发言人 turn 冻结、新 turn
+            // 带 speakerName。单发言人 Done 不清投影（后面可能还有下一位）；整轮
+            // collect 结束 / 异常才清 null（UI 回退既有渲染）
+            val projector = me.rerere.ai.ui.projection.ChatEventProjector(
+                clock = { SystemClock.elapsedRealtime() },
+            )
+            var currentSpeakerName: String? = null
+            fun publishProjection() {
+                session.projection.value = projector.snapshot()
+            }
+
             // 用给定 parts 覆盖指定节点的 assistant 消息
             fun renderInto(nodeId: Uuid, parts: List<UIMessagePart>) {
                 session.tryUpdate { conv ->
@@ -905,6 +956,14 @@ class ChatService(
                         lastNodeParts = null
                         accumulatedText.setLength(0)
                         val name = event.displayName.ifBlank { resolveBotDisplayName(event.botLabel) }
+                        currentSpeakerName = name
+                        // M3：新发言人 = 新投影轮（末位 speaker 名标注 TurnRow）
+                        projector.ingestTurnParts(
+                            turnId = "speaker-$nodeId",
+                            parts = emptyList(),
+                            speakerName = name,
+                        )
+                        publishProjection()
                         session.update {
                             it.copy(
                                 messageNodes = it.messageNodes + UIMessage(
@@ -928,6 +987,8 @@ class ChatService(
                                 renderInto(nodeId, listOf(UIMessagePart.Text(accumulatedText.toString())))
                             }
                         }
+                        // 节律驱动：delta 帧推进 headline 状态机时钟
+                        if (projector.tick()) publishProjection()
                     }
                     is LyfclawSseEvent.Tool -> Unit
                     is LyfclawSseEvent.NodeUpdate -> {
@@ -937,6 +998,17 @@ class ChatService(
                             lastNodeParts = parts
                             renderInto(nodeId, parts)
                         }
+                        val rawTypes = event.node?.get("messages")?.jsonArray
+                            ?.flatMap { msg -> msg.jsonObject["parts"]?.jsonArray ?: emptyList() }
+                            ?.mapNotNull { it.jsonObject["type"]?.jsonPrimitive?.contentOrNull }
+                            .orEmpty()
+                        val diff = projector.ingestTurnParts(
+                            turnId = "speaker-$nodeId",
+                            parts = parts,
+                            speakerName = currentSpeakerName,
+                            rawPartTypes = rawTypes,
+                        )
+                        if (diff.projectionChanged) publishProjection()
                     }
                     is LyfclawSseEvent.Done -> {
                         currentSpeakerNodeId?.let { nodeId ->
@@ -972,10 +1044,14 @@ class ChatService(
                     is LyfclawSseEvent.Keepalive -> Unit // 心跳无渲染语义，仅保活信号
                 }
             }
+            // 整轮编排结束：Final projection closure (the last speaker also enters wrap-up), then clear to null to fall back to rendering
+            projector.endTurn()
+            session.projection.value = null
             session.flush()
             return TurnResult.Finished(awaitingApproval = false)
         } catch (e: Exception) {
             e.printStackTrace()
+            session.projection.value = null
             reportFailure(session, e, R.string.error_title_send_message)
             return TurnResult.Failed
         }

@@ -330,6 +330,8 @@ private fun ChatPageContent(
     val toaster = LocalToaster.current
     val context = LocalContext.current
     val filesManager: FilesManager = koinInject()
+    // M3 live 轮活动投影（null = 无流式轮，UI 回退既有渲染）
+    val turnProjection by vm.turnProjection.collectAsStateWithLifecycle()
 
     // 群会话：成员 label → displayName（用于输入框 @ 提及）
     val groupMemberLabels = conversation.config?.groupMemberBotLabels.orEmpty()
@@ -476,6 +478,7 @@ private fun ChatPageContent(
                 state = chatListState,
                 loading = loadingJob != null,
                 processingStatus = processingStatus,
+                turnProjection = turnProjection,
                 previewMode = previewMode,
                 settings = setting,
                 hazeState = hazeState,

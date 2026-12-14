@@ -113,6 +113,8 @@ fun ChatMessage(
     model: Model? = null,
     assistant: Assistant? = null,
     lastMessage: Boolean = false,
+    // M3 live 轮活动投影（null = 无活动轮，走既有渲染）
+    turnActivity: me.rerere.ai.ui.projection.ProjectionRow.TurnRow? = null,
     onFork: () -> Unit,
     onRegenerate: () -> Unit,
     onEdit: () -> Unit,
@@ -183,6 +185,7 @@ fun ChatMessage(
                 parts = message.parts,
                 annotations = message.annotations,
                 loading = loading,
+                turnActivity = turnActivity,
                 model = model,
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
@@ -271,6 +274,11 @@ fun ChatMessage(
 // 思考链折叠时默认保留的尾部步骤数
 private const val COLLAPSED_VISIBLE_STEPS = 2
 
+// M3：纯推理块（无工具步骤）不走 headline 替换——推理文本本身是信息量，
+// 折叠它只省空间不防走马灯（走马灯源是高频工具卡）
+private fun isReasoningOnly(block: MessagePartBlock.ThinkingBlock): Boolean =
+    block.steps.fastAll { it is ThinkingStep.ReasoningStep }
+
 @OptIn(FlowPreview::class)
 @Composable
 private fun MessagePartsBlock(
@@ -280,6 +288,9 @@ private fun MessagePartsBlock(
     parts: List<UIMessagePart>,
     annotations: List<UIMessageAnnotation>,
     loading: Boolean,
+    // M3 live 轮活动投影：非 null 时 ThinkingBlock（工具/推理链）让位给 headline 摘要行，
+    // 失败/待审批卡仍直显（LyfclawTurnActivity 内处理）；正文 ContentBlock 照常流式
+    turnActivity: me.rerere.ai.ui.projection.ProjectionRow.TurnRow? = null,
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onUserMessageClick: (() -> Unit)? = null,
@@ -325,6 +336,19 @@ private fun MessagePartsBlock(
     groupedParts.fastForEach { block ->
         when (block) {
             is MessagePartBlock.ThinkingBlock -> {
+                // M3 live 轮：工具/推理链让位给活动摘要行（headline 节律防走马灯；
+                // 失败/待审批卡在 LyfclawTurnActivity 内直显）。投影为 null（轮结束/
+                // 历史回放/本地路径）时走既有 ChainOfThought——零回退成本
+                val liveActivity = turnActivity
+                if (liveActivity != null && liveActivity.isLive && !isReasoningOnly(block)) {
+                    LyfclawTurnActivity(
+                        headlineText = liveActivity.headline.text,
+                        isFinal = liveActivity.headline.isFinal,
+                        cards = liveActivity.cards,
+                        speakerName = liveActivity.speakerName,
+                    )
+                    return@fastForEach
+                }
                 if (block.steps.isNotEmpty()) {
                     val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
                     // 等待审批的工具不能折叠起来，否则用户看不到审批按钮，这一轮会一直卡在等待审批

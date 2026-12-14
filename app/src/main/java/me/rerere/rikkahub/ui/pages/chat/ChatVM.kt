@@ -81,6 +81,11 @@ class ChatVM(
         chatService
             .getProcessingStatusFlow(_conversationId)
 
+    // M3 live 轮活动投影（null = 无流式轮，UI 回退既有渲染）
+    val turnProjection: StateFlow<me.rerere.ai.ui.projection.ChatProjection?> =
+        chatService
+            .getProjectionFlow(_conversationId)
+
     val conversationJobs = chatService
         .getConversationJobs()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())

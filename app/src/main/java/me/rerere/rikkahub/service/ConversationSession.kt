@@ -222,6 +222,10 @@ class ConversationSession(
     // 处理状态（如 OCR 识别中）
     val processingStatus = MutableStateFlow<String?>(null)
 
+    // lyfclaw 流式轮的活动投影（M3）：live 期间由 ChatEventProjector 驱动，
+    // Done/Cancelled 清回 null。null = 无活动轮 = 回退既有逐卡渲染
+    val projection = MutableStateFlow<me.rerere.ai.ui.projection.ChatProjection?>(null)
+
     // 最近一轮正在写的助手消息，这一轮还没有输出时为空。重新生成较早的消息时它不在会话末尾，
     // 生成期间那个节点还可能被切到别的分支，只能按 id 找
     val replyMessageId = MutableStateFlow<Uuid?>(null)

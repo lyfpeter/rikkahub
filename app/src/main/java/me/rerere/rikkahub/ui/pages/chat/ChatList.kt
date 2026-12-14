@@ -123,6 +123,8 @@ fun ChatList(
     state: LazyListState,
     loading: Boolean,
     processingStatus: String? = null,
+    // M3 live 轮活动投影（null = 回退既有渲染）
+    turnProjection: me.rerere.ai.ui.projection.ChatProjection? = null,
     previewMode: Boolean,
     settings: Settings,
     hazeState: HazeState,
@@ -164,6 +166,7 @@ fun ChatList(
                 state = state,
                 loading = loading,
                 processingStatus = processingStatus,
+                turnProjection = turnProjection,
                 settings = settings,
                 hazeState = hazeState,
                 errors = errors,
@@ -211,6 +214,7 @@ private fun ChatListNormal(
     state: LazyListState,
     loading: Boolean,
     processingStatus: String? = null,
+    turnProjection: me.rerere.ai.ui.projection.ChatProjection? = null,
     settings: Settings,
     hazeState: HazeState,
     errors: List<ChatError>,
@@ -357,6 +361,10 @@ private fun ChatListNormal(
                                 ?: node.currentMessage.snapshotModel(),
                             assistant = assistant,
                             loading = loading && index == lastMessageIndex,
+                            // M3：仅流式中且是末尾 assistant 节点时给活动投影（headline）
+                            turnActivity = turnProjection?.rows?.filterIsInstance<
+                                me.rerere.ai.ui.projection.ProjectionRow.TurnRow
+                                >()?.lastOrNull { it.isLive }?.takeIf { loading && index == lastMessageIndex },
                             onRegenerate = {
                                 onRegenerate(node.currentMessage)
                             },

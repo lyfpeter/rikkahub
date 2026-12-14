@@ -97,6 +97,9 @@ class ConversationSessionManager(
     fun getProcessingStatusFlow(conversationId: Uuid): StateFlow<String?> =
         getOrCreate(conversationId).processingStatus
 
+    fun getProjectionFlow(conversationId: Uuid): StateFlow<me.rerere.ai.ui.projection.ChatProjection?> =
+        getOrCreate(conversationId).projection
+
     fun getReplyMessageIdFlow(conversationId: Uuid): StateFlow<Uuid?> =
         getOrCreate(conversationId).replyMessageId
 
