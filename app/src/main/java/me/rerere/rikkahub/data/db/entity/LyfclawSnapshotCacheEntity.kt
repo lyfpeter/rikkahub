@@ -6,7 +6,8 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * lyfclaw 服务端会话快照缓存（按需拉取，2026-12-14）：
+ * lyfclaw 服务端会话快照缓存（按需拉取，2026-12-14；2026-12-15 起归属独立缓存库
+ * `LyfclawCacheDatabase`——gateway-cache 模式，可抛弃重建、不进备份范围）：
  * 进页历史回拉（syncLyfclawBotHistory）不再每次逐会话拉全量快照——
  * `listSessions` 摘要指纹（updated_at + message_count + turn_count）没变时直接用
  * 上次快照原文，变了的会话才重新拉。缓存的是**服务端响应副本**，重建路径

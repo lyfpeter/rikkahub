@@ -1,15 +1,14 @@
 package me.rerere.rikkahub.data.remote
 
-import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.contentType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 
 @Serializable
 data class LyfclawLoginRequest(
@@ -85,12 +84,73 @@ fun normalizeLyfclawBaseUrl(raw: String): String {
     return withScheme.trimEnd('/')
 }
 
+/**
+ * lyfclaw 认证面客户端（登录 / 注册 / token 刷新 / 设备 FCM 注册）。
+ *
+ * **单协议栈**（2026-12-15 迁移）：从 Ktor 独立 HttpClient 迁到 app 共享
+ * OkHttpClient 派生实例——继承代理、UA、Accept-Language 等网络配置，消除
+ * 「Ktor 请求绕过全局网络设置」的双栈漂移。
+ *
+ * **关键设计——刷新短路**：派生实例经 [ derivingClient] **剥掉 AuthInterceptor**。
+ * 若保留拦截器，refresh 请求（refresh token 已过期返回 401）会被拦截器再次
+ * 触发 `refreshAccessToken()`——同线程 `synchronized(refreshLock)` 可重入死锁/
+ * 无限递归。剥离后认证面的 401 语义全部由本类调用方显式处理（AuthInterceptor
+ * 刷新失败返回 null → 原样透传 401；登录页据此提示重登）。
+ */
 class LyfclawAuthClient(
-    private val httpClient: HttpClient,
+    derivingClient: OkHttpClient,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
+    }
+
+    /**
+     * 派生客户端：共享 dispatcher/连接池，但**不带任何拦截器**——OkHttp 5 的
+     * Builder.interceptors 已 internal，无法 clear，所以从裸 Builder 重建，
+     * 显式复制可配置项（代理/超时）。认证端点凭据全部显式传参
+     * （Authorization / X-Refresh-Token），不依赖自动注入。
+     */
+    private val client: OkHttpClient = derivingClient.newBuilder().apply {
+        // 登录/刷新是关键路径但也无需 10 分钟读超时：收紧到 30s 快速失败
+        readTimeout(30, TimeUnit.SECONDS)
+        callTimeout(60, TimeUnit.SECONDS)
+    }.build().let { withStrippedInterceptors(it) }
+
+    /**
+     * 剥离全部应用/网络拦截器：以 [client] 的配置为蓝本重建一个零拦截器实例。
+     * 必要性：走共享 OkHttpClient 的 AuthInterceptor 时，refresh 请求
+     * （refresh token 已过期 → 401）会被拦截器再次触发 refresh——
+     * `synchronized(refreshLock)` 可重入死锁/无限递归。
+     */
+    private fun withStrippedInterceptors(source: OkHttpClient): OkHttpClient =
+        OkHttpClient.Builder()
+            .dispatcher(source.dispatcher)
+            .connectionPool(source.connectionPool)
+            .proxySelector(source.proxySelector)
+            .proxyAuthenticator(source.proxyAuthenticator)
+            .connectTimeout(source.connectTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(source.writeTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+            .callTimeout(60, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(source.retryOnConnectionFailure)
+            .followSslRedirects(source.followSslRedirects)
+            .followRedirects(source.followRedirects)
+            .build()
+
+    private suspend fun <T> execute(
+        operation: String,
+        requestBuilder: Request.Builder.() -> Unit,
+        transform: (String) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        val request = Request.Builder().apply(requestBuilder).build()
+        client.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw LyfclawApiError(resp.code, operation, body)
+            }
+            transform(body)
+        }
     }
 
     /**
@@ -105,15 +165,10 @@ class LyfclawAuthClient(
             LyfclawLoginRequest.serializer(),
             LyfclawLoginRequest(username, password),
         )
-        return httpClient.post("$base/api/app/native/login") {
-            contentType(ContentType.Application.Json)
-            setBody(payload)
-        }.let { resp ->
-            if (resp.status.value !in 200..299) {
-                throw Exception("Login failed: ${resp.status.value} ${resp.bodyAsText()}")
-            }
-            json.decodeFromString(resp.bodyAsText())
-        }
+        return execute("Login", {
+            url("$base/api/app/native/login")
+            post(payload.toRequestBody("application/json".toMediaType()))
+        }) { json.decodeFromString(LyfclawLoginResponse.serializer(), it) }
     }
 
     /**
@@ -125,15 +180,10 @@ class LyfclawAuthClient(
     suspend fun register(baseUrl: String, req: LyfclawRegisterRequest): LyfclawLoginResponse {
         val base = normalizeLyfclawBaseUrl(baseUrl)
         val payload = json.encodeToString(LyfclawRegisterRequest.serializer(), req)
-        return httpClient.post("$base/api/app/register") {
-            contentType(ContentType.Application.Json)
-            setBody(payload)
-        }.let { resp ->
-            if (resp.status.value !in 200..299) {
-                throw Exception("Register failed: ${resp.status.value} ${resp.bodyAsText()}")
-            }
-            json.decodeFromString(resp.bodyAsText())
-        }
+        return execute("Register", {
+            url("$base/api/app/register")
+            post(payload.toRequestBody("application/json".toMediaType()))
+        }) { json.decodeFromString(LyfclawLoginResponse.serializer(), it) }
     }
 
     /**
@@ -146,15 +196,11 @@ class LyfclawAuthClient(
             LyfclawPasswordRequest.serializer(),
             LyfclawPasswordRequest(oldPassword, newPassword),
         )
-        httpClient.post("$base/api/tenant/password") {
-            contentType(ContentType.Application.Json)
+        execute("Change password", {
+            url("$base/api/tenant/password")
+            post(payload.toRequestBody("application/json".toMediaType()))
             header("Authorization", "Bearer $token")
-            setBody(payload)
-        }.let { resp ->
-            if (resp.status.value !in 200..299) {
-                throw Exception("Change password failed: ${resp.status.value} ${resp.bodyAsText()}")
-            }
-        }
+        }) { }
     }
 
     /**
@@ -162,33 +208,27 @@ class LyfclawAuthClient(
      */
     suspend fun me(baseUrl: String, token: String): LyfclawUserInfo {
         val base = normalizeLyfclawBaseUrl(baseUrl)
-        return httpClient.get("$base/api/tenant/me") {
+        return execute("Auth check", {
+            url("$base/api/tenant/me")
+            get()
             header("Authorization", "Bearer $token")
-        }.let { resp ->
-            if (resp.status.value !in 200..299) {
-                throw Exception("Auth check failed: ${resp.status.value}")
-            }
-            json.decodeFromString(resp.bodyAsText())
-        }
+        }) { json.decodeFromString(LyfclawUserInfo.serializer(), it) }
     }
 
     /**
      * native token 刷新（`POST /api/app/native/refresh`）。
      *
      * 通过 `X-Refresh-Token` header 传递 refresh_token，返回新的 access token
-     * (`session_id`) 和可能轮换的新 `refresh_token`。
+     * (`session_id`) 和可能轮换的新 `refresh_token`。刷新失败抛
+     * [LyfclawApiError]（401 = refresh token 过期，须重新登录）。
      */
     suspend fun refresh(baseUrl: String, refreshToken: String): LyfclawLoginResponse {
         val base = normalizeLyfclawBaseUrl(baseUrl)
-        return httpClient.post("$base/api/app/native/refresh") {
-            contentType(ContentType.Application.Json)
+        return execute("Token refresh", {
+            url("$base/api/app/native/refresh")
+            post(byteArrayOf().toRequestBody("application/json".toMediaType()))
             header("X-Refresh-Token", refreshToken)
-        }.let { resp ->
-            if (resp.status.value !in 200..299) {
-                throw Exception("Token refresh failed: ${resp.status.value}")
-            }
-            json.decodeFromString(resp.bodyAsText())
-        }
+        }) { json.decodeFromString(LyfclawLoginResponse.serializer(), it) }
     }
 
     suspend fun forgotPassword(baseUrl: String, username: String): LyfclawForgotPasswordResponse {
@@ -197,15 +237,10 @@ class LyfclawAuthClient(
             LyfclawForgotPasswordRequest.serializer(),
             LyfclawForgotPasswordRequest(username),
         )
-        return httpClient.post("$base/api/app/forgot_password") {
-            contentType(ContentType.Application.Json)
-            setBody(payload)
-        }.let { resp ->
-            if (resp.status.value !in 200..299) {
-                throw Exception("Forgot password failed: ${resp.status.value} ${resp.bodyAsText()}")
-            }
-            json.decodeFromString(resp.bodyAsText())
-        }
+        return execute("Forgot password", {
+            url("$base/api/app/forgot_password")
+            post(payload.toRequestBody("application/json".toMediaType()))
+        }) { json.decodeFromString(LyfclawForgotPasswordResponse.serializer(), it) }
     }
 
     suspend fun resetPassword(baseUrl: String, username: String, resetCode: String, newPassword: String) {
@@ -214,14 +249,10 @@ class LyfclawAuthClient(
             LyfclawResetPasswordRequest.serializer(),
             LyfclawResetPasswordRequest(username, resetCode, newPassword),
         )
-        httpClient.post("$base/api/app/reset_password") {
-            contentType(ContentType.Application.Json)
-            setBody(payload)
-        }.let { resp ->
-            if (resp.status.value !in 200..299) {
-                throw Exception("Reset password failed: ${resp.status.value} ${resp.bodyAsText()}")
-            }
-        }
+        execute("Reset password", {
+            url("$base/api/app/reset_password")
+            post(payload.toRequestBody("application/json".toMediaType()))
+        }) { }
     }
 
     /**
@@ -233,15 +264,11 @@ class LyfclawAuthClient(
             DeviceRegisterRequest.serializer(),
             DeviceRegisterRequest(fcmToken, "android"),
         )
-        httpClient.post("$base/api/tenant/devices/register") {
-            contentType(ContentType.Application.Json)
+        execute("Device register", {
+            url("$base/api/tenant/devices/register")
+            post(payload.toRequestBody("application/json".toMediaType()))
             header("Authorization", "Bearer $token")
-            setBody(payload)
-        }.let { resp ->
-            if (resp.status.value !in 200..299) {
-                throw Exception("Device register failed: ${resp.status.value}")
-            }
-        }
+        }) { }
     }
 
     /**
@@ -253,15 +280,11 @@ class LyfclawAuthClient(
             DeviceUnregisterRequest.serializer(),
             DeviceUnregisterRequest(fcmToken),
         )
-        httpClient.post("$base/api/tenant/devices/unregister") {
-            contentType(ContentType.Application.Json)
+        execute("Device unregister", {
+            url("$base/api/tenant/devices/unregister")
+            post(payload.toRequestBody("application/json".toMediaType()))
             header("Authorization", "Bearer $token")
-            setBody(payload)
-        }.let { resp ->
-            if (resp.status.value !in 200..299) {
-                throw Exception("Device unregister failed: ${resp.status.value}")
-            }
-        }
+        }) { }
     }
 }
 

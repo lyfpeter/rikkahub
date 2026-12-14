@@ -11,6 +11,7 @@ import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.db.AppDatabase
 import me.rerere.rikkahub.data.db.AppDatabaseFactory
+import me.rerere.rikkahub.data.db.LyfclawCacheDatabase
 import me.rerere.rikkahub.data.db.fts.MessageFtsManager
 import me.rerere.rikkahub.data.remote.AuthInterceptor
 import me.rerere.rikkahub.data.remote.LyfclawAuthClient
@@ -43,6 +44,12 @@ val dataSourceModule = module {
     single {
         val context: Context = get()
         AppDatabaseFactory.create(context)
+    }
+
+    // lyfclaw 服务端投影缓存库（gateway-cache 模式：可抛弃重建、不进备份）
+    single {
+        val context: Context = get()
+        LyfclawCacheDatabase.create(context)
     }
 
     single {
@@ -78,7 +85,7 @@ val dataSourceModule = module {
     }
 
     single {
-        get<AppDatabase>().lyfclawSnapshotCacheDao()
+        get<LyfclawCacheDatabase>().lyfclawSnapshotCacheDao()
     }
 
     // 持久发件箱：发送掉线/进程被杀不丢轮（openclaw 对齐 2026-12-06）
@@ -191,6 +198,8 @@ val dataSourceModule = module {
     }
 
     // T6: lyfclaw 认证客户端 + 拦截器
+    // AuthClient 从共享 OkHttpClient 派生（继承代理/UA），内部剥 AuthInterceptor
+    // 防 refresh 递归——凭据经方法参数显式传递。
     single { LyfclawAuthClient(get()) }
     single { AuthInterceptor(get(), get()) }
     // T7: lyfclaw 对话服务（使用 OkHttp streaming）
