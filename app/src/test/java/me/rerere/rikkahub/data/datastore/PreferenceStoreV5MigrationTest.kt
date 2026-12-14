@@ -44,7 +44,12 @@ class PreferenceStoreV5MigrationTest {
         )
 
         assertEquals(
-            QuotaQuery(enabled = false, url = "https://billing.example.com/credits", headers = bearer, resultPath = "total"),
+            QuotaQuery(
+                enabled = false,
+                url = "https://billing.example.com/credits",
+                headers = bearer,
+                resultPath = "total"
+            ),
             (provider as ProviderSetting.OpenAI).quotaQuery,
         )
     }

@@ -26,7 +26,12 @@ class ActivityHeadlineTest {
 
     @Test
     fun `running card shows latest action with done count`() {
-        val cards = listOf(card("read", ToolCardStatus.Ok), card("read", ToolCardStatus.Ok), card("grep", ToolCardStatus.Running))
+        val cards =
+            listOf(
+                card("read", ToolCardStatus.Ok),
+                card("read", ToolCardStatus.Ok),
+                card("grep", ToolCardStatus.Running)
+            )
         val h = ActivityHeadline.fromCards(cards, latestDisplayName = "grep")
         assertEquals("正在grep…（已完成 2 步）", h.text)
         assertFalse(h.isFinal)

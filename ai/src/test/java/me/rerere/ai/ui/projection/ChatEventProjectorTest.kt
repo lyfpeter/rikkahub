@@ -139,7 +139,10 @@ class ChatEventProjectorTest {
         val projector = ChatEventProjector()
         projector.ingestTurnParts(
             "node-1",
-            listOf(toolPart("call-1", status = ToolPartStatus.FAILED), toolPart("call-2", status = ToolPartStatus.RUNNING)),
+            listOf(
+                toolPart("call-1", status = ToolPartStatus.FAILED),
+                toolPart("call-2", status = ToolPartStatus.RUNNING)
+            ),
         )
         val row = projector.snapshot().rows.single() as ProjectionRow.TurnRow
         assertFalse(row.headline.isFinal)

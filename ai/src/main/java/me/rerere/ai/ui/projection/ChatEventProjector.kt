@@ -231,7 +231,13 @@ class ChatEventProjector(
 
         /** node_update 已知 part type 集合（与服务端 sse_uimessage 契约对齐）。 */
         val KNOWN_PART_TYPES = setOf(
-            "text", "image", "video", "audio", "document", "reasoning", "tool",
+            "text",
+            "image",
+            "video",
+            "audio",
+            "document",
+            "reasoning",
+            "tool",
         )
     }
 }

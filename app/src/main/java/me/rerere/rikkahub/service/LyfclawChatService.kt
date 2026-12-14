@@ -12,8 +12,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -315,7 +315,7 @@ class LyfclawChatService(
         val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
         execute("Switch branch", {
             url("$baseUrl/api/tenant/sessions/$encoded/branch/switch")
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
             header("Authorization", "Bearer $token")
         }) { }
     }
@@ -341,7 +341,8 @@ class LyfclawChatService(
     /** 归档 / 取消归档（软标记，幂等；服务端 bump rev，订阅流自动回拉）。 */
     suspend fun archiveSession(sessionId: String, botLabel: String, archived: Boolean) {
         postSessionAction(
-            sessionId, "archive",
+            sessionId,
+            "archive",
             buildJsonObject {
                 put("bot_label", botLabel)
                 put("archived", archived)
@@ -353,7 +354,8 @@ class LyfclawChatService(
     /** fork 出新会话（复制活动消息链）；返回新会话 id。 */
     suspend fun forkSession(sessionId: String, botLabel: String): String {
         val resp = postSessionAction(
-            sessionId, "fork",
+            sessionId,
+            "fork",
             buildJsonObject { put("bot_label", botLabel) },
             "Fork session",
         )
@@ -364,7 +366,8 @@ class LyfclawChatService(
     /** 重命名会话（`title=\"\"` 清除自定义标题）；返回服务端规整后的标题。 */
     suspend fun setSessionTitle(sessionId: String, botLabel: String, title: String): String {
         val resp = postSessionAction(
-            sessionId, "title",
+            sessionId,
+            "title",
             buildJsonObject {
                 put("bot_label", botLabel)
                 put("title", title)
@@ -377,7 +380,8 @@ class LyfclawChatService(
     /** 硬删除会话（不可恢复；服务端要求 confirm=true，会话运行中 409）。 */
     suspend fun deleteSession(sessionId: String, botLabel: String) {
         postSessionAction(
-            sessionId, "delete",
+            sessionId,
+            "delete",
             buildJsonObject {
                 put("bot_label", botLabel)
                 put("confirm", true)
@@ -389,7 +393,8 @@ class LyfclawChatService(
     /** 截断会话（软删 fromMessageId 起的消息）。首条消息不可截断（服务端 400）。 */
     suspend fun truncateSession(sessionId: String, botLabel: String, fromMessageId: Long) {
         postSessionAction(
-            sessionId, "truncate",
+            sessionId,
+            "truncate",
             buildJsonObject {
                 put("bot_label", botLabel)
                 put("from_message_id", fromMessageId)
@@ -1099,7 +1104,9 @@ class LyfclawChatService(
                         val silentMillis = System.currentTimeMillis() - lastActivityAt
                         val stalledNote = if (silentMillis > KEEPALIVE_EXPECTED_INTERVAL_MS) {
                             " (连接已静默 ${silentMillis / 1000}s，疑似网络中断，请重试)"
-                        } else ""
+                        } else {
+                            ""
+                        }
                         trySend(LyfclawSseEvent.Error((e.message ?: "SSE parse error") + stalledNote))
                     }
                 } finally {
@@ -1185,7 +1192,9 @@ class LyfclawChatService(
                     val cid = obj["conversation_id"]?.jsonPrimitive?.contentOrNull
                     if (cid != null) {
                         LyfclawSseEvent.Meta(cid, obj["session_id"]?.jsonPrimitive?.contentOrNull)
-                    } else null
+                    } else {
+                        null
+                    }
                 }
                 "delta" -> {
                     val text = obj["text"]?.jsonPrimitive?.contentOrNull ?: ""
@@ -1247,9 +1256,11 @@ sealed class LyfclawSseEvent {
      * （订阅端点是 `GET /api/tenant/sessions/{sessionId}/stream`，与发送端点不同）。
      */
     data class Meta(val conversationId: String, val sessionId: String? = null) : LyfclawSseEvent()
+
     /** [transient] = 可原地替换的临时进度帧（前端应丢弃，避免残留转圈文本）。 */
     data class Delta(val text: String, val transient: Boolean = false) : LyfclawSseEvent()
     data class Tool(val toolName: String, val callId: String, val raw: String) : LyfclawSseEvent()
+
     /**
      * 结构化节点快照：`node.messages[].parts[]` 携带 reasoning / tool / text 三类 part，
      * 由 `ChatService` 映射成 [me.rerere.ai.ui.UIMessagePart] 以渲染 agent 执行过程。
@@ -1259,6 +1270,7 @@ sealed class LyfclawSseEvent {
         val isGenerating: Boolean,
         val node: JsonObject?,
     ) : LyfclawSseEvent()
+
     /**
      * 全量快照：`payload.conversation.messageNodes[]` 为当前会话的消息树。
      * `payload.rev` = 服务端 `sessions.rev` 修订号（读不到/旧服务端 → 0）：
@@ -1273,6 +1285,7 @@ sealed class LyfclawSseEvent {
         fun revIfPresent(): Long =
             payload?.get("rev")?.jsonPrimitive?.longOrNull ?: 0L
     }
+
     /**
      * 审批事件（订阅流，服务端 sessions/approval_events.py 桥）：
      * `kind=request` 新审批待决（approval 里带 toolCallId/工具名/摘要/风险级），

@@ -2,10 +2,10 @@ package me.rerere.rikkahub.service
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessagePart
 import org.junit.Assert.assertEquals
@@ -29,8 +29,15 @@ class LyfclawNodeAggregateTest {
     private fun msg(role: String, partsJson: String, createdAt: String = "1797166380.0"): String =
         """{"role":"$role","parts":$partsJson,"createdAt":"$createdAt"}"""
 
-    private val textPart = { t: String -> """{"type":"text","text":"${t.replace("\"", "\\\"").replace("\n", "\\n")}"}""" }
-    private fun toolJson(name: String) = """{"type":"tool","toolCallId":"call_$name","toolName":"$name","input":"{}","output":[]}"""
+    private val textPart = { t: String ->
+        """{"type":"text","text":"${t.replace(
+            "\"",
+            "\\\""
+        ).replace("\n", "\\n")}"}"""
+    }
+    private fun toolJson(
+        name: String
+    ) = """{"type":"tool","toolCallId":"call_$name","toolName":"$name","input":"{}","output":[]}"""
     private fun videoJson(name: String) = """{"type":"video","url":"http://x/$name.mp4"}"""
 
     // 聚合器依赖的三个注入（与 ChatService 生产实现同形）
@@ -51,7 +58,10 @@ class LyfclawNodeAggregateTest {
         parts.any { it !is UIMessagePart.Text || it.text.isNotBlank() }
 
     private fun candidates(node: JsonObject?) = LyfclawNodeAggregate.candidates(
-        node, mapPart = ::mapPart, parseEpoch = ::parseEpoch, isMeaningful = ::isMeaningful,
+        node,
+        mapPart = ::mapPart,
+        parseEpoch = ::parseEpoch,
+        isMeaningful = ::isMeaningful,
     )
 
     // ── 钉住事故形状：22:13 视频轮回拉 ────────────────────────────

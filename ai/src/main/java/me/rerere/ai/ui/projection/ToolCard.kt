@@ -1,8 +1,8 @@
 package me.rerere.ai.ui.projection
 
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import me.rerere.ai.ui.ToolPartStatus
 import me.rerere.ai.ui.UIMessagePart
 
@@ -82,6 +82,7 @@ enum class ToolCardStatus {
     Ok,
     Failed,
     Interrupted,
+
     /** 未知 part type 的兜底卡（M3-e 不丢帧） */
     UnknownPart;
 

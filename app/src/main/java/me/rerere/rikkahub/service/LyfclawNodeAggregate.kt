@@ -4,9 +4,9 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
@@ -92,8 +92,11 @@ internal object LyfclawNodeAggregate {
                     val epoch = parseEpoch(msg["createdAt"]?.jsonPrimitive?.contentOrNull)
                     pendingAssistant.add(msg)
                     if (epoch != null) {
-                        pendingEpoch = if (pendingEpoch == null) epoch
-                        else maxOf(pendingEpoch!!, epoch)
+                        pendingEpoch = if (pendingEpoch == null) {
+                            epoch
+                        } else {
+                            maxOf(pendingEpoch!!, epoch)
+                        }
                     }
                 }
                 // tool 角色行不会出现在 node_update/快照 messages 里（服务端已并入
@@ -135,7 +138,9 @@ internal object LyfclawNodeAggregate {
         }
         if (toolParts.isEmpty() && mediaParts.isEmpty() && textParts.isEmpty() &&
             reasoningParts.isEmpty()
-        ) return null
+        ) {
+            return null
+        }
         val keptTexts = collapseContainedTexts(textParts)
         val finalParts = buildList {
             addAll(reasoningParts)
