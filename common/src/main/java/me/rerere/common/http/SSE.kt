@@ -51,6 +51,15 @@ sealed class SseEvent {
 }
 
 /**
+ * SSE 建连失败（非 2xx 响应 / 网络错误）。携带 HTTP 状态码（0 = 连接层失败），
+ * 订阅侧据此做结构化判定（如 401/403 停止重连），不靠错误文本匹配。
+ */
+class SseConnectException(
+    val httpCode: Int,
+    message: String,
+) : IOException(message)
+
+/**
  * 为 OkHttpClient 创建 SSE (Server-Sent Events) 连接的扩展函数
  *
  * 将 OkHttp 的 EventSource 封装成 Kotlin Flow，提供响应式的 SSE 事件流
@@ -84,7 +93,14 @@ fun OkHttpClient.sseFlow(request: Request): Flow<SseEvent> {
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                 // 连接发生错误时触发
                 trySend(SseEvent.Failure(t, response))
-                channel.close(t) // 以异常关闭 Flow 通道
+                // 关键：非 2xx 响应（如 401/403）OkHttp 回调 t=null——若 close(null)
+                // 流会**正常完成**，上层 retryWhen 看不到任何异常（认证失败判定沦为死码，
+                // 无限重连）。统一包成携带 HTTP code 的 [SseConnectException] 穿透出去。
+                val cause = t ?: SseConnectException(
+                    httpCode = response?.code ?: 0,
+                    message = "SSE connect failed: HTTP ${response?.code ?: 0} ${response?.message ?: ""}",
+                )
+                channel.close(cause) // 以异常关闭 Flow 通道
             }
         }
 

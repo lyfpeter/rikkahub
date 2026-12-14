@@ -132,6 +132,9 @@ data class LyfclawRuntimesResponse(
  * 发消息到 POST /api/tenant/chat/direct/stream，用 OkHttp streaming 逐行解析 SSE 事件。
  * lyfclaw 模式下跳过本地 AgentLoop / ChatRequestFactory / ChatToolFactory，
  * Agent 循环、工具执行、记忆管理全部由后端负责。
+ *
+ * 所有非流式端点经 [execute] 统一执行：BaseUrl/token 解析、错误类型化
+ * （[LyfclawApiError]，语义判定走 code 而非错误文本）、样板收拢一处。
  */
 class LyfclawChatService(
     private val okHttpClient: OkHttpClient,
@@ -150,6 +153,48 @@ class LyfclawChatService(
         const val KEEPALIVE_EXPECTED_INTERVAL_MS = 30_000L
     }
 
+    /** baseUrl + Bearer token 解析（未登录统一抛 [IllegalStateException]）。 */
+    private fun requireContext(): Pair<String, String> {
+        val settings = settingsStore.settingsFlow.value
+        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
+        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        return baseUrl to token
+    }
+
+    /**
+     * 非流式端点统一执行器：构建请求 → 执行 → 非 2xx 抛 [LyfclawApiError]。
+     * [transform] 在响应体字符串上做解析，成功值即返回值。
+     */
+    private suspend fun <T> execute(
+        operation: String,
+        requestBuilder: Request.Builder.() -> Unit,
+        transform: (String) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        val request = Request.Builder().apply(requestBuilder).build()
+        okHttpClient.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw me.rerere.rikkahub.data.remote.LyfclawApiError(resp.code, operation, body)
+            }
+            transform(body)
+        }
+    }
+
+    /**
+     * 解析 `{"<field>": [...]}` 形态的列表响应：单行解码失败的条目静默丢弃
+     * （与既有行为一致），`field` 缺失时返回空表。
+     */
+    private fun <T> parseArrayField(
+        body: String,
+        field: String,
+        serializer: kotlinx.serialization.KSerializer<T>,
+    ): List<T> {
+        val arr = json.parseToJsonElement(body).jsonObject[field] as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { el ->
+            runCatching { json.decodeFromString(serializer, el.toString()) }.getOrNull()
+        }
+    }
+
     /**
      * 创建 bot（POST /api/tenant/bots）。
      *
@@ -163,110 +208,67 @@ class LyfclawChatService(
         systemPrompt: String,
         runtime: String = "",
         channelTypes: List<String> = listOf("direct"),
-    ): JsonObject = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-        val rtPart = if (runtime.isNotBlank()) ""","runtime":"${runtime.replace("\"","\\\"")}"""" else ""
-        val chPart = if (channelTypes.isNotEmpty()) {
-            val items = channelTypes.joinToString(",") { "\"${it.replace("\"", "\\\"")}\"" }
-            ""","channel_types":[$items]"""
-        } else ""
-        val body = """{"display_name":"${displayName.replace("\"","\\\"")}","system_prompt":"${systemPrompt.replace("\"","\\\"").replace("\n","\\n")}"$rtPart$chPart}"""
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/bots")
-            .post(body.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-        okHttpClient.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw Exception("Create bot failed: ${resp.code} ${resp.body?.string()}")
+    ): JsonObject {
+        val (baseUrl, token) = requireContext()
+        val body = buildJsonObject {
+            put("display_name", displayName)
+            put("system_prompt", systemPrompt)
+            if (runtime.isNotBlank()) put("runtime", runtime)
+            if (channelTypes.isNotEmpty()) {
+                put("channel_types", JsonArray(channelTypes.map { JsonPrimitive(it) }))
             }
-            json.parseToJsonElement(resp.body!!.string()).jsonObject
         }
+        return execute("Create bot", {
+            url("$baseUrl/api/tenant/bots")
+            post(body.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { json.parseToJsonElement(it).jsonObject }
     }
 
-    suspend fun updateBot(botLabel: String, displayName: String?, systemPrompt: String?, runtime: String? = null) = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+    suspend fun updateBot(botLabel: String, displayName: String?, systemPrompt: String?, runtime: String? = null) {
+        val (baseUrl, token) = requireContext()
         val encoded = java.net.URLEncoder.encode(botLabel, "UTF-8")
-        val parts = mutableListOf<String>()
-        if (displayName != null) parts.add("\"display_name\":\"${displayName.replace("\"","\\\"")}\"")
-        if (systemPrompt != null) parts.add("\"system_prompt\":\"${systemPrompt.replace("\"","\\\"").replace("\n","\\n")}\"")
-        // null = 不改运行时；""（空串）= 显式设为 auto。
-        if (runtime != null) parts.add("\"runtime\":\"${runtime.replace("\"","\\\"")}\"")
-        val body = "{${parts.joinToString(",")}}"
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/bots/$encoded")
-            .put(body.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-        okHttpClient.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw Exception("Update bot failed: ${resp.code} ${resp.body?.string()}")
-            }
+        val body = buildJsonObject {
+            displayName?.let { put("display_name", it) }
+            systemPrompt?.let { put("system_prompt", it) }
+            // null = 不改运行时；""（空串）= 显式设为 auto。
+            runtime?.let { put("runtime", it) }
         }
+        execute("Update bot", {
+            url("$baseUrl/api/tenant/bots/$encoded")
+            put(body.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { }
     }
 
-    suspend fun deleteBot(botLabel: String) = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+    suspend fun deleteBot(botLabel: String) {
+        val (baseUrl, token) = requireContext()
         val encoded = java.net.URLEncoder.encode(botLabel, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/bots/$encoded")
-            .delete()
-            .header("Authorization", "Bearer $token")
-            .build()
-        okHttpClient.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw Exception("Delete bot failed: ${resp.code} ${resp.body?.string()}")
-            }
-        }
+        execute("Delete bot", {
+            url("$baseUrl/api/tenant/bots/$encoded")
+            delete()
+            header("Authorization", "Bearer $token")
+        }) { }
     }
 
-    suspend fun updateBotDisplayName(botLabel: String, displayName: String) = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+    suspend fun updateBotDisplayName(botLabel: String, displayName: String) {
+        val (baseUrl, token) = requireContext()
         val encoded = java.net.URLEncoder.encode(botLabel, "UTF-8")
-        val body = """{"display_name":"${displayName.replace("\"", "\\\"")}"}"""
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/agents/$encoded")
-            .put(
-                okhttp3.RequestBody.create(
-                    "application/json".toMediaTypeOrNull(),
-                    body,
-                )
-            )
-            .header("Authorization", "Bearer $token")
-            .build()
-        okHttpClient.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw Exception("Update bot failed: ${resp.code}")
-            }
-        }
+        val body = buildJsonObject { put("display_name", displayName) }
+        execute("Update bot", {
+            url("$baseUrl/api/tenant/agents/$encoded")
+            put(body.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { }
     }
 
-    suspend fun fetchBots(): List<LyfclawBot> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/chat/direct/bots")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw Exception("List bots failed: ${resp.code} $body")
-            }
-            json.decodeFromString(LyfclawBotsResponse.serializer(), body).bots
-        }
+    suspend fun fetchBots(): List<LyfclawBot> {
+        val (baseUrl, token) = requireContext()
+        return execute("List bots", {
+            url("$baseUrl/api/tenant/chat/direct/bots")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { json.decodeFromString(LyfclawBotsResponse.serializer(), it).bots }
     }
 
     /**
@@ -275,25 +277,14 @@ class LyfclawChatService(
      * 用于把服务端上「本地还没有」的历史会话导入本地（`ChatService.importLyfclawSessions`）。
      * `botId` 非空时只回该 bot 的会话（后端按归属 + bot_id 过滤，过滤在分页之前）。
      */
-    suspend fun listSessions(botId: String, limit: Int = 200): List<LyfclawSessionSummary> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    suspend fun listSessions(botId: String, limit: Int = 200): List<LyfclawSessionSummary> {
+        val (baseUrl, token) = requireContext()
         val encodedBot = java.net.URLEncoder.encode(botId, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/sessions?limit=$limit&bot_id=$encodedBot")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw Exception("List sessions failed: ${resp.code} $body")
-            }
-            json.decodeFromString(LyfclawSessionsResponse.serializer(), body).sessions
-        }
+        return execute("List sessions", {
+            url("$baseUrl/api/tenant/sessions?limit=$limit&bot_id=$encodedBot")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { json.decodeFromString(LyfclawSessionsResponse.serializer(), it).sessions }
     }
 
     /**
@@ -302,25 +293,14 @@ class LyfclawChatService(
      * 每条含 `branch_id / parent_branch_id / leaf_msg_id / created_at / active`；
      * 会话不存在 / 旧库无分支 → 空表（调用方按单分支处理，入口自动隐藏）。
      */
-    suspend fun listBranches(sessionId: String): List<LyfclawBranch> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    suspend fun listBranches(sessionId: String): List<LyfclawBranch> {
+        val (baseUrl, token) = requireContext()
         val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/sessions/$encoded/branches")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw Exception("List branches failed: ${resp.code} $body")
-            }
-            json.decodeFromString(LyfclawBranchesResponse.serializer(), body).branches
-        }
+        return execute("List branches", {
+            url("$baseUrl/api/tenant/sessions/$encoded/branches")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { json.decodeFromString(LyfclawBranchesResponse.serializer(), it).branches }
     }
 
     /**
@@ -329,25 +309,15 @@ class LyfclawChatService(
      * 成功后服务端 bump rev，常驻订阅流会因 rev 跳号自动全量回拉——本方法返回
      * 即认为切换已受理；分支不存在等业务失败走 409 抛异常（与后端约定一致）。
      */
-    suspend fun switchBranch(sessionId: String, branchId: String) = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
-        val payload = buildJsonObject {
-            put("branch_id", branchId)
-        }.toString()
+    suspend fun switchBranch(sessionId: String, branchId: String) {
+        val (baseUrl, token) = requireContext()
+        val payload = buildJsonObject { put("branch_id", branchId) }
         val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/sessions/$encoded/branch/switch")
-            .post(payload.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("Switch branch failed: ${resp.code} $body")
-        }
+        execute("Switch branch", {
+            url("$baseUrl/api/tenant/sessions/$encoded/branch/switch")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { }
     }
 
     // ── 会话写操作族（sessions 工作项轮 R18：archive/fork/title/delete/truncate）──
@@ -358,22 +328,14 @@ class LyfclawChatService(
         action: String,
         payload: JsonObject,
         errorLabel: String,
-    ): JsonObject = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+    ): JsonObject {
+        val (baseUrl, token) = requireContext()
         val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/sessions/$encoded/$action")
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("$errorLabel failed: ${resp.code} $body")
-            json.parseToJsonElement(body).jsonObject
-        }
+        return execute(errorLabel, {
+            url("$baseUrl/api/tenant/sessions/$encoded/$action")
+            post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { json.parseToJsonElement(it).jsonObject }
     }
 
     /** 归档 / 取消归档（软标记，幂等；服务端 bump rev，订阅流自动回拉）。 */
@@ -446,10 +408,8 @@ class LyfclawChatService(
         runAt: String = "",
         name: String = "",
         taskType: String = "cron",
-    ): JsonObject = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+    ): JsonObject {
+        val (baseUrl, token) = requireContext()
         val payload = buildJsonObject {
             put("bot_label", botLabel)
             put("message", message)
@@ -458,17 +418,11 @@ class LyfclawChatService(
             put("task_type", taskType)
             put("name", name)
         }
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/schedule/create")
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("Create schedule failed: ${resp.code} $body")
-            json.parseToJsonElement(body).jsonObject
-        }
+        return execute("Create schedule", {
+            url("$baseUrl/api/tenant/schedule/create")
+            post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { json.parseToJsonElement(it).jsonObject }
     }
 
     /** 更新己属定时任务（字段全可选，null = 不改）。 */
@@ -480,9 +434,7 @@ class LyfclawChatService(
         name: String? = null,
         enabled: Boolean? = null,
     ) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val (baseUrl, token) = requireContext()
         val payload = buildJsonObject {
             put("task_id", taskId)
             message?.let { put("message", it) }
@@ -491,38 +443,22 @@ class LyfclawChatService(
             name?.let { put("name", it) }
             enabled?.let { put("enabled", it) }
         }
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/schedule/update")
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        withContext(Dispatchers.IO) {
-            okHttpClient.newCall(request).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw Exception("Update schedule failed: ${resp.code} $body")
-            }
-        }
+        execute("Update schedule", {
+            url("$baseUrl/api/tenant/schedule/update")
+            post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { }
     }
 
     /** 删除己属定时任务（不可恢复）。 */
     suspend fun removeScheduleTask(taskId: String) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val (baseUrl, token) = requireContext()
         val payload = buildJsonObject { put("task_id", taskId) }
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/schedule/remove")
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        withContext(Dispatchers.IO) {
-            okHttpClient.newCall(request).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw Exception("Remove schedule failed: ${resp.code} $body")
-            }
-        }
+        execute("Remove schedule", {
+            url("$baseUrl/api/tenant/schedule/remove")
+            post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { }
     }
 
     /** 工作区可 `@` 引用的文件条目（`GET /api/tenant/chat/direct/files`）。 */
@@ -544,29 +480,15 @@ class LyfclawChatService(
         botLabel: String,
         q: String = "",
         limit: Int = 30,
-    ): List<LyfclawWorkspaceFile> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    ): List<LyfclawWorkspaceFile> {
+        val (baseUrl, token) = requireContext()
         val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
         val encodedQ = java.net.URLEncoder.encode(q, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/chat/direct/files?bot_label=$encodedBot&q=$encodedQ&limit=$limit")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("List workspace files failed: ${resp.code} $body")
-            val arr = json.parseToJsonElement(body).jsonObject["files"] as? JsonArray
-            arr?.mapNotNull { el ->
-                runCatching {
-                    json.decodeFromString(LyfclawWorkspaceFile.serializer(), el.toString())
-                }.getOrNull()
-            } ?: emptyList()
-        }
+        return execute("List workspace files", {
+            url("$baseUrl/api/tenant/chat/direct/files?bot_label=$encodedBot&q=$encodedQ&limit=$limit")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { parseArrayField(it, "files", LyfclawWorkspaceFile.serializer()) }
     }
 
     /**
@@ -577,22 +499,15 @@ class LyfclawChatService(
         botLabel: String,
         path: String,
         limit: Int = 64_000,
-    ): String = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    ): String {
+        val (baseUrl, token) = requireContext()
         val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
         val encodedPath = java.net.URLEncoder.encode(path, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/files/content?bot_label=$encodedBot&path=$encodedPath&limit=$limit")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("Read file failed: ${resp.code} $body")
+        return execute("Read file", {
+            url("$baseUrl/api/tenant/files/content?bot_label=$encodedBot&path=$encodedPath&limit=$limit")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { body ->
             // 与 web 同契约：能预览回 {content, truncated}；二进制回 {content:"", reason}
             val obj = json.parseToJsonElement(body).jsonObject
             buildString {
@@ -643,82 +558,43 @@ class LyfclawChatService(
      * 列己属定时任务（`GET /api/tenant/schedule/list`，服务端按归属过滤，返回协议含
      * 额外投递目标字段——用 ignoreUnknownKeys 忽略）。
      */
-    suspend fun listScheduleTasks(): List<LyfclawScheduleTask> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/schedule/list")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("List schedule failed: ${resp.code} $body")
-            val arr = json.parseToJsonElement(body).jsonObject["tasks"] as? JsonArray
-            arr?.mapNotNull { el ->
-                runCatching {
-                    json.decodeFromString(LyfclawScheduleTask.serializer(), el.toString())
-                }.getOrNull()
-            } ?: emptyList()
-        }
+    suspend fun listScheduleTasks(): List<LyfclawScheduleTask> {
+        val (baseUrl, token) = requireContext()
+        return execute("List schedule", {
+            url("$baseUrl/api/tenant/schedule/list")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { parseArrayField(it, "tasks", LyfclawScheduleTask.serializer()) }
     }
 
     /**
      * 启停己属定时任务（`POST /api/tenant/schedule/toggle`；非己任务 404 抛异常）。
      */
-    suspend fun toggleScheduleTask(taskId: String, enabled: Boolean) = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    suspend fun toggleScheduleTask(taskId: String, enabled: Boolean) {
+        val (baseUrl, token) = requireContext()
         val payload = buildJsonObject {
             put("task_id", taskId)
             put("enabled", enabled)
-        }.toString()
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/schedule/toggle")
-            .post(payload.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                val body = resp.body?.string().orEmpty()
-                throw Exception("Toggle schedule failed: ${resp.code} $body")
-            }
         }
+        execute("Toggle schedule", {
+            url("$baseUrl/api/tenant/schedule/toggle")
+            post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { }
     }
 
     /**
      * 己属任务的运行记录（`GET /api/tenant/schedule/runs`；`taskId` 空时跨任务汇总）。
      */
-    suspend fun listScheduleRuns(taskId: String = "", limit: Int = 50): List<LyfclawScheduleRun> =
-        withContext(Dispatchers.IO) {
-            val settings = settingsStore.settingsFlow.value
-            val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-            val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
-            val q = if (taskId.isBlank()) "" else "&task_id=${java.net.URLEncoder.encode(taskId, "UTF-8")}"
-            val request = Request.Builder()
-                .url("$baseUrl/api/tenant/schedule/runs?limit=$limit$q")
-                .get()
-                .header("Authorization", "Bearer $token")
-                .build()
-
-            okHttpClient.newCall(request).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw Exception("Schedule runs failed: ${resp.code} $body")
-                val arr = json.parseToJsonElement(body).jsonObject["runs"] as? JsonArray
-                arr?.mapNotNull { el ->
-                    runCatching {
-                        json.decodeFromString(LyfclawScheduleRun.serializer(), el.toString())
-                    }.getOrNull()
-                } ?: emptyList()
-            }
-        }
+    suspend fun listScheduleRuns(taskId: String = "", limit: Int = 50): List<LyfclawScheduleRun> {
+        val (baseUrl, token) = requireContext()
+        val q = if (taskId.isBlank()) "" else "&task_id=${java.net.URLEncoder.encode(taskId, "UTF-8")}"
+        return execute("Schedule runs", {
+            url("$baseUrl/api/tenant/schedule/runs?limit=$limit$q")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { parseArrayField(it, "runs", LyfclawScheduleRun.serializer()) }
+    }
 
     /** 租户允许 / 模型目录条目（`GET /api/tenant/models` 简化投影）。 */
     @Serializable
@@ -733,23 +609,16 @@ class LyfclawChatService(
      * 后端 `POST /chat/direct/model` 仍会做候选复核（越界 / env 钉住 409），
      * 这里只做展示层。
      */
-    suspend fun listModels(): List<LyfclawModelEntry> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/models")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("List models failed: ${resp.code} $body")
+    suspend fun listModels(): List<LyfclawModelEntry> {
+        val (baseUrl, token) = requireContext()
+        return execute("List models", {
+            url("$baseUrl/api/tenant/models")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { body ->
             val root = json.parseToJsonElement(body).jsonObject
             // 形态：{catalog: [{provider, name, ...}], allow: [...], tenant_providers: [...]}
-            val catalog = root["catalog"] as? JsonArray ?: return@use emptyList()
+            val catalog = root["catalog"] as? JsonArray ?: return@execute emptyList()
             val entries = catalog.mapNotNull { el ->
                 (el as? JsonObject)?.let {
                     LyfclawModelEntry(
@@ -771,27 +640,17 @@ class LyfclawChatService(
      * 切换己属 bot 主模型（`POST /api/tenant/chat/direct/model`，写租户覆盖层）。
      * 业务失败（租户配置权 / 候选越界 / env 钉住）→ 409/403/400 抛异常，由调用方提示。
      */
-    suspend fun switchModel(botLabel: String, model: String) = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    suspend fun switchModel(botLabel: String, model: String) {
+        val (baseUrl, token) = requireContext()
         val payload = buildJsonObject {
             put("bot_label", botLabel)
             put("model", model)
-        }.toString()
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/chat/direct/model")
-            .post(payload.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                val body = resp.body?.string().orEmpty()
-                throw Exception("Switch model failed: ${resp.code} $body")
-            }
         }
+        execute("Switch model", {
+            url("$baseUrl/api/tenant/chat/direct/model")
+            post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { }
     }
 
     /** 子 Agent 运行记录行（`GET /api/tenant/subagents/runs`）。 */
@@ -817,28 +676,14 @@ class LyfclawChatService(
     suspend fun listSubagentRuns(
         parent: String = "",
         limit: Int = 50,
-    ): List<LyfclawSubagentRun> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    ): List<LyfclawSubagentRun> {
+        val (baseUrl, token) = requireContext()
         val q = if (parent.isBlank()) "" else "&parent=${java.net.URLEncoder.encode(parent, "UTF-8")}"
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/subagents/runs?limit=$limit$q")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("Subagent runs failed: ${resp.code} $body")
-            val arr = json.parseToJsonElement(body).jsonObject["runs"] as? JsonArray
-            arr?.mapNotNull { el ->
-                runCatching {
-                    json.decodeFromString(LyfclawSubagentRun.serializer(), el.toString())
-                }.getOrNull()
-            } ?: emptyList()
-        }
+        return execute("Subagent runs", {
+            url("$baseUrl/api/tenant/subagents/runs?limit=$limit$q")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { parseArrayField(it, "runs", LyfclawSubagentRun.serializer()) }
     }
 
     /** 工作区目录树条目（`GET /api/tenant/files/tree`）。 */
@@ -861,29 +706,15 @@ class LyfclawChatService(
         botLabel: String,
         path: String = "",
         depth: Int = 1,
-    ): List<LyfclawTreeEntry> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    ): List<LyfclawTreeEntry> {
+        val (baseUrl, token) = requireContext()
         val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
         val encodedPath = java.net.URLEncoder.encode(path, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/files/tree?bot_label=$encodedBot&path=$encodedPath&depth=$depth")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("List tree failed: ${resp.code} $body")
-            val arr = json.parseToJsonElement(body).jsonObject["entries"] as? JsonArray
-            arr?.mapNotNull { el ->
-                runCatching {
-                    json.decodeFromString(LyfclawTreeEntry.serializer(), el.toString())
-                }.getOrNull()
-            } ?: emptyList()
-        }
+        return execute("List tree", {
+            url("$baseUrl/api/tenant/files/tree?bot_label=$encodedBot&path=$encodedPath&depth=$depth")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { parseArrayField(it, "entries", LyfclawTreeEntry.serializer()) }
     }
 
     /** 仓库文档元数据行（`GET /api/tenant/docs`，安卓「点子」文档查看数据源）。 */
@@ -897,50 +728,27 @@ class LyfclawChatService(
     )
 
     /** 列仓库 docs/ 下全部 .md 元数据（只读、平台共享；后端递归扫描，路径遍历防护在服务端）。 */
-    suspend fun listDocs(): List<LyfclawDocInfo> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/docs")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("List docs failed: ${resp.code} $body")
-            val arr = json.parseToJsonElement(body).jsonObject["docs"] as? JsonArray
-            arr?.mapNotNull { el ->
-                runCatching {
-                    json.decodeFromString(LyfclawDocInfo.serializer(), el.toString())
-                }.getOrNull()
-            } ?: emptyList()
-        }
+    suspend fun listDocs(): List<LyfclawDocInfo> {
+        val (baseUrl, token) = requireContext()
+        return execute("List docs", {
+            url("$baseUrl/api/tenant/docs")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { parseArrayField(it, "docs", LyfclawDocInfo.serializer()) }
     }
 
     /**
      * 读一篇仓库文档内容（`GET /api/tenant/docs/{name}`）。
      * name 为相对 docs/ 的 POSIX 路径（可含子目录）；逐段编码、保留 "/" 作路径分隔（与 web 同契约）。
      */
-    suspend fun readDoc(name: String): String = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    suspend fun readDoc(name: String): String {
+        val (baseUrl, token) = requireContext()
         val encodedName = name.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8") }
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/docs/$encodedName")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("Read doc failed: ${resp.code} $body")
-            json.parseToJsonElement(body).jsonObject["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        }
+        return execute("Read doc", {
+            url("$baseUrl/api/tenant/docs/$encodedName")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { json.parseToJsonElement(it).jsonObject["content"]?.jsonPrimitive?.contentOrNull.orEmpty() }
     }
 
     /** 服务端一个活跃登录会话（设备管理页数据源）。 */
@@ -961,71 +769,36 @@ class LyfclawChatService(
      * 活跃登录会话列表（`GET /api/tenant/devices`，多端活跃提示 / 设备互踢数据源）。
      * `current=true` 是本设备会话；其余即「还有哪些设备登着」。
      */
-    suspend fun listDeviceSessions(): List<LyfclawDeviceSession> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/devices")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("List devices failed: ${resp.code} $body")
-            val arr = json.parseToJsonElement(body).jsonObject["devices"] as? JsonArray
-            arr?.mapNotNull { el ->
-                runCatching {
-                    json.decodeFromString(LyfclawDeviceSession.serializer(), el.toString())
-                }.getOrNull()
-            } ?: emptyList()
-        }
+    suspend fun listDeviceSessions(): List<LyfclawDeviceSession> {
+        val (baseUrl, token) = requireContext()
+        return execute("List devices", {
+            url("$baseUrl/api/tenant/devices")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { parseArrayField(it, "devices", LyfclawDeviceSession.serializer()) }
     }
 
     /**
      * 撤销另一台设备的登录会话（`DELETE /api/tenant/devices/{sid}`，设备互踢）；
      * 撤自己返回 409（要走正常登出）。
      */
-    suspend fun revokeDeviceSession(sid: String) = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/devices/$sid")
-            .delete()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                val body = resp.body?.string().orEmpty()
-                throw Exception("Revoke device failed: ${resp.code} $body")
-            }
-        }
+    suspend fun revokeDeviceSession(sid: String) {
+        val (baseUrl, token) = requireContext()
+        execute("Revoke device", {
+            url("$baseUrl/api/tenant/devices/$sid")
+            delete()
+            header("Authorization", "Bearer $token")
+        }) { }
     }
 
     /** 拉取用户可选的 agent 运行时候选（GET /api/tenant/bots/runtimes，后端白名单）。 */
-    suspend fun fetchRuntimes(): List<LyfclawRuntime> = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/bots/runtimes")
-            .get()
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw Exception("List runtimes failed: ${resp.code} $body")
-            }
-            json.decodeFromString(LyfclawRuntimesResponse.serializer(), body).runtimes
-        }
+    suspend fun fetchRuntimes(): List<LyfclawRuntime> {
+        val (baseUrl, token) = requireContext()
+        return execute("List runtimes", {
+            url("$baseUrl/api/tenant/bots/runtimes")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { json.decodeFromString(LyfclawRuntimesResponse.serializer(), it).runtimes }
     }
 
     /**
@@ -1041,28 +814,19 @@ class LyfclawChatService(
         botLabel: String,
         file: File,
         filename: String = file.name,
-    ): String = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    ): String {
+        val (baseUrl, token) = requireContext()
         val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
         val encodedName = java.net.URLEncoder.encode(filename, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/chat/direct/upload?bot_label=$encodedBot&filename=$encodedName")
-            .post(file.asRequestBody("audio/wav".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw Exception("Upload audio failed: ${resp.code} $body")
-            }
+        return execute("Upload audio", {
+            url("$baseUrl/api/tenant/chat/direct/upload?bot_label=$encodedBot&filename=$encodedName")
+            post(file.asRequestBody("audio/wav".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { body ->
             json.parseToJsonElement(body).jsonObject["path"]
                 ?.jsonPrimitive?.contentOrNull
                 ?.takeIf { it.isNotBlank() }
-                ?: throw Exception("Upload audio returned no path: $body")
+                ?: throw IllegalStateException("Upload audio returned no path: $body".take(300))
         }
     }
 
@@ -1076,11 +840,8 @@ class LyfclawChatService(
         botLabel: String,
         file: File,
         filename: String = file.name,
-    ): String = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    ): String {
+        val (baseUrl, token) = requireContext()
         val mime = when (file.extension.lowercase()) {
             "png" -> "image/png"
             "gif" -> "image/gif"
@@ -1090,21 +851,15 @@ class LyfclawChatService(
         }
         val encodedBot = java.net.URLEncoder.encode(botLabel, "UTF-8")
         val encodedName = java.net.URLEncoder.encode(filename, "UTF-8")
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/chat/direct/upload?bot_label=$encodedBot&filename=$encodedName")
-            .post(file.asRequestBody(mime.toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw Exception("Upload image failed: ${resp.code} $body")
-            }
+        return execute("Upload image", {
+            url("$baseUrl/api/tenant/chat/direct/upload?bot_label=$encodedBot&filename=$encodedName")
+            post(file.asRequestBody(mime.toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { body ->
             json.parseToJsonElement(body).jsonObject["path"]
                 ?.jsonPrimitive?.contentOrNull
                 ?.takeIf { it.isNotBlank() }
-                ?: throw Exception("Upload image returned no path: $body")
+                ?: throw IllegalStateException("Upload image returned no path: $body".take(300))
         }
     }
 
@@ -1118,31 +873,23 @@ class LyfclawChatService(
         text: String,
         voice: String? = null,
         speed: Float? = null,
-    ): ByteArray? = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    ): ByteArray? {
+        val (baseUrl, token) = requireContext()
         val payload = buildJsonObject {
             put("text", text)
             put("include_audio", true)
             if (!voice.isNullOrBlank()) put("voice", voice)
             if (speed != null) put("speed", speed)
-        }.toString()
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/voice/tts")
-            .post(payload.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        runCatching {
-            okHttpClient.newCall(request).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) return@runCatching null
+        }
+        return runCatching {
+            execute<ByteArray?>("TTS", {
+                url("$baseUrl/api/tenant/voice/tts")
+                post(payload.toString().toRequestBody("application/json".toMediaType()))
+                header("Authorization", "Bearer $token")
+            }) { body ->
                 val obj = json.parseToJsonElement(body).jsonObject
-                if (obj["success"]?.jsonPrimitive?.contentOrNull != "true") return@runCatching null
-                val b64 = obj["audio_base64"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
+                if (obj["success"]?.jsonPrimitive?.contentOrNull != "true") return@execute null
+                val b64 = obj["audio_base64"]?.jsonPrimitive?.contentOrNull ?: return@execute null
                 android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
             }
         }.getOrNull()
@@ -1158,30 +905,20 @@ class LyfclawChatService(
     suspend fun transcribe(
         filePath: String,
         language: String? = null,
-    ): String = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    ): String {
+        val (baseUrl, token) = requireContext()
         val payload = buildJsonObject {
             put("file_path", filePath)
             if (!language.isNullOrBlank()) put("language", language)
-        }.toString()
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/voice/stt")
-            .post(payload.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw Exception("STT failed: ${resp.code} $body")
-            }
+        }
+        return execute("STT", {
+            url("$baseUrl/api/tenant/voice/stt")
+            post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { body ->
             val obj = json.parseToJsonElement(body).jsonObject
             if (obj["success"]?.jsonPrimitive?.contentOrNull == "false") {
-                throw Exception(obj["error"]?.jsonPrimitive?.contentOrNull ?: "Speech recognition failed")
+                throw IllegalStateException(obj["error"]?.jsonPrimitive?.contentOrNull ?: "Speech recognition failed")
             }
             obj["transcript"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
         }
@@ -1199,28 +936,18 @@ class LyfclawChatService(
         toolCallId: String,
         approved: Boolean,
         reason: String = "",
-    ): Boolean = withContext(Dispatchers.IO) {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
-
+    ): Boolean {
+        val (baseUrl, token) = requireContext()
         val payload = buildJsonObject {
             put("toolCallId", toolCallId)
             put("approved", approved)
             if (reason.isNotBlank()) put("reason", reason)
-        }.toString()
-
-        val request = Request.Builder()
-            .url("$baseUrl/api/tenant/sessions/$sessionId/tool-approval")
-            .post(payload.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $token")
-            .build()
-
-        okHttpClient.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw Exception("tool-approval failed: ${resp.code} $body")
-            json.parseToJsonElement(body).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true
         }
+        return execute("tool-approval", {
+            url("$baseUrl/api/tenant/sessions/$sessionId/tool-approval")
+            post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { json.parseToJsonElement(it).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true }
     }
 
     /**
@@ -1240,9 +967,7 @@ class LyfclawChatService(
         idempotencyKey: String? = null,
         images: List<String>? = null,
     ): Flow<LyfclawSseEvent> = flow {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val (baseUrl, token) = requireContext()
 
         val requestBody = json.encodeToString(
             LyfclawChatRequest.serializer(),
@@ -1274,9 +999,7 @@ class LyfclawChatService(
         conversationId: String,
         idempotencyKey: String? = null,
     ): Flow<LyfclawSseEvent> = flow {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val (baseUrl, token) = requireContext()
 
         val requestBody = json.encodeToString(
             LyfclawGroupChatRequest.serializer(),
@@ -1401,9 +1124,7 @@ class LyfclawChatService(
      * 连接结束/失败时流会关闭，重连由调用方（`ChatVM`）用 `retry` 决定。
      */
     fun subscribeSession(sessionId: String): Flow<LyfclawSseEvent> = flow {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val (baseUrl, token) = requireContext()
         val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
 
         val request = Request.Builder()
@@ -1430,9 +1151,7 @@ class LyfclawChatService(
      * 事件 payload 携带 `conversation_id` 和 `session_id`，由调用方分发到对应会话。
      */
     fun subscribeBot(botLabel: String): Flow<JsonObject> = flow {
-        val settings = settingsStore.settingsFlow.value
-        val baseUrl = me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(settings.lyfclawBaseUrl)
-        val token = settings.lyfclawToken ?: throw IllegalStateException("Not logged in to lyfclaw")
+        val (baseUrl, token) = requireContext()
         val encoded = java.net.URLEncoder.encode(botLabel, "UTF-8")
 
         val request = Request.Builder()

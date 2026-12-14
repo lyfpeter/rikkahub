@@ -37,7 +37,8 @@ class AuthInterceptor(
         if (response.code != 401 || token == null) {
             return response
         }
-        // Session 被 revoke/丢失：refresh 也无济于事，清除 token 让 UI 跳登录页
+        // Session 被 revoke/丢失：refresh 也无济于事，清除 token 让 UI 跳登录页。
+        // 后端契约（tenant/auth_refresh.py 等）：FastAPI HTTPException → {"detail": "Session revoked"}
         val body = response.peekBody(1024).string()
         if (body.contains("Session revoked") || body.contains("Session not found")) {
             response.close()

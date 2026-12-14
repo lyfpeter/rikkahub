@@ -56,6 +56,8 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.isEmptyInputMessage
 import me.rerere.common.android.Logging
+import me.rerere.rikkahub.data.remote.LyfclawSseAuthException
+import me.rerere.rikkahub.data.remote.isLyfclawAuthFailure
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.SettingsStore
@@ -1260,24 +1262,7 @@ class ChatService(
         while (currentCoroutineContext().isActive) {
             try {
                 svc.subscribeBot(botLabel)
-                    .retryWhen { cause, attempt ->
-                        if (cause is CancellationException) return@retryWhen false
-                        val msg = cause.message.orEmpty()
-                        if (msg.contains("401") || msg.contains("403")) {
-                            // 认证失败以运行时异常穿透 while 循环（返回 false 只会让流
-                            // 正常完成，外层会把这当可恢复断开无限死磕）
-                            throw IllegalStateException("lyfclaw-auth-failed: $msg")
-                        }
-                        // 上限 10 次（与页面订阅一致）：服务端长宕不至于无限退避空转；
-                        // 循环外层还会以 30s 满退避兜底再试（非认证类断开）
-                        if (attempt >= 10) {
-                            Log.w(TAG, "lyfclaw bot 推送重连达上限，本轮放弃 (attempt=$attempt)")
-                            return@retryWhen false
-                        }
-                        Log.w(TAG, "lyfclaw bot 推送订阅断开 (attempt=$attempt)，准备重连: ${cause.message}")
-                        delay(reconnectDelayMillis(attempt))
-                        true
-                    }
+                    .retryWhen(lyfclawSseRetry(TAG, "bot 推送"))
                     .collect { obj ->
                         val type = obj["type"]?.jsonPrimitive?.contentOrNull ?: return@collect
                         if (type == "push") {
@@ -1292,8 +1277,8 @@ class ChatService(
                     }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: IllegalStateException) {
-                // 认证失败（retryWhen 穿透标记）：停止订阅，由 token 刷新/用户重登后再开
+            } catch (e: LyfclawSseAuthException) {
+                // 认证失败：停止订阅，由 token 刷新/用户重登后再开
                 Log.w(TAG, "lyfclaw bot 推送认证失败，停止订阅 bot=$botLabel: ${e.message}")
                 return
             } catch (e: Exception) {
@@ -1682,6 +1667,9 @@ class ChatService(
      */
     companion object {
         private const val LYFCLAW_FILTER_VERSION = 1
+
+        /** SSE 订阅统一重连上限（`lyfclawSseRetry`），触顶后交外层收口循环兜底。 */
+        private const val SSE_RETRY_MAX = 10L
     }
 
     /** 缓存的快照 JSON 原文 → 消息列表；解析失败（不应当发生）视为空并丢弃缓存条目。 */
@@ -1824,25 +1812,9 @@ class ChatService(
         isAppInForeground: () -> Boolean,
     ) {
         val svc = lyfclawChatService ?: return
-        val maxRetries = 10
         try {
             svc.subscribeSession(sessionId)
-                .retryWhen { cause, attempt ->
-                    if (cause is CancellationException) return@retryWhen false
-                    // 401/403 = 认证失败（token 过期/换账号），不再重试
-                    val msg = cause.message.orEmpty()
-                    if (msg.contains("401") || msg.contains("403")) {
-                        Log.w(TAG, "lyfclaw 后台推送认证失败，停止重连: $msg")
-                        return@retryWhen false
-                    }
-                    if (attempt >= maxRetries) {
-                        Log.w(TAG, "lyfclaw 后台推送重连次数已达上限 ($maxRetries)，停止: $conversationId")
-                        return@retryWhen false
-                    }
-                    Log.w(TAG, "lyfclaw 后台推送订阅断开 ($attempt/$maxRetries)，准备重连: ${cause.message}")
-                    delay(reconnectDelayMillis(attempt))
-                    true
-                }
+                .retryWhen(lyfclawSseRetry(TAG, "后台推送"))
                 .collect { event ->
                     applyLyfclawPush(conversationId, event)
                     if (event is LyfclawSseEvent.Done && !isAppInForeground()) {
@@ -1885,24 +1857,11 @@ class ChatService(
             }
             try {
                 svc.subscribeSession(sessionId)
-                    .retryWhen { cause, attempt ->
-                        if (cause is CancellationException) return@retryWhen false
-                        val msg = cause.message.orEmpty()
-                        if (msg.contains("401") || msg.contains("403")) {
-                            // 认证失败穿透（返回 false 只是正常完成，外层 while 会死磕）
-                            throw IllegalStateException("lyfclaw-auth-failed: $msg")
-                        }
-                        // 重试上限：与 bot 推送一致（服务端长宕不无限退避；
-                        // 外层 2s 慢循环兜底）
-                        if (attempt >= 10) return@retryWhen false
-                        Log.w(TAG, "lyfclaw 推送订阅断开，准备重连: ${cause.message}")
-                        delay(reconnectDelayMillis(attempt))
-                        true
-                    }
+                    .retryWhen(lyfclawSseRetry(TAG, "推送"))
                     .collect { event -> applyLyfclawPush(conversationId, event) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: IllegalStateException) {
+            } catch (e: LyfclawSseAuthException) {
                 Log.w(TAG, "lyfclaw 推送认证失败，停止订阅: ${e.message}")
                 return
             } catch (e: Exception) {
@@ -1914,6 +1873,39 @@ class ChatService(
 
     private fun reconnectDelayMillis(attempt: Long): Long =
         minOf(30_000L, 1_000L * (1L shl attempt.toInt().coerceAtMost(5)))
+
+    /**
+     * lyfclaw SSE 订阅流统一重连策略（bot 推送 / 后台会话流 / 页面会话流原本三处
+     * 重复实现，且认证失败判定靠 `message.contains("401")` 文本匹配——订阅路径
+     * OkHttp 对非 2xx 回调 onFailure(t=null)，t 经 [withContext] 链根本进不了
+     * retryWhen，文本匹配从未命中过）。
+     *
+     * - 认证失败（[isLyfclawAuthFailure]：`LyfclawApiError` 401/403 或
+     *   [SseConnectException] code 401/403）：抛 [LyfclawSseAuthException] 穿透，
+     *   调用方 catch 后停止订阅（token 刷新 / 用户重登后再开）；
+     * - 其余异常：指数退避（[reconnectDelayMillis]）重连，上限 [SSE_RETRY_MAX]；
+     *   return false 让流正常完成，由外层收口循环兜底重建（bot 推送 30s / 页面 2s）。
+     */
+    private fun lyfclawSseRetry(
+        tag: String,
+        label: String,
+    ): suspend kotlinx.coroutines.flow.FlowCollector<*>.(cause: Throwable, attempt: Long) -> Boolean =
+        { cause, attempt ->
+            when {
+                cause is CancellationException -> false
+                cause.isLyfclawAuthFailure() ->
+                    throw LyfclawSseAuthException("lyfclaw $label 订阅认证失败（${cause.message}）")
+                attempt >= SSE_RETRY_MAX -> {
+                    Log.w(tag, "lyfclaw $label 重连达上限 ($SSE_RETRY_MAX)，本轮放弃")
+                    false
+                }
+                else -> {
+                    Log.w(tag, "lyfclaw $label 订阅断开 ($attempt/$SSE_RETRY_MAX)，准备重连: ${cause.message}")
+                    delay(reconnectDelayMillis(attempt))
+                    true
+                }
+            }
+        }
 
     /**
      * 常驻订阅的会话键：本窗口的直聊 dm 键（`bot:<botId>:conv:<dm-cid>`）优先，
