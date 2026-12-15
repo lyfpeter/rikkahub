@@ -34,7 +34,9 @@
   <string name="composer_dictation_error_network">语音识别需要网络连接</string>
   <string name="composer_dictation_error_audio">音频输入失败</string>
   <string name="composer_dictation_error_unavailable">当前设备不支持语音识别</string>
+  <string name="composer_dictation_error_backend">语音识别服务不可用，请检查服务端语音转写配置</string>
   <string name="composer_dictation_error_unknown">语音输入失败</string>
+  <string name="composer_dictation_server_fallback">本地识别不可用，已切换到服务端识别</string>
   <string name="composer_primary_talk">开始实时通话</string>
   <string name="composer_primary_end_talk">结束实时通话</string>
   <string name="assistant_detail_basic_desc">配置名称、头像、模型和参数</string>

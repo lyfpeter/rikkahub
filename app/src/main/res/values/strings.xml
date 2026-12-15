@@ -34,7 +34,9 @@
   <string name="composer_dictation_error_network">Speech recognition needs a network connection</string>
   <string name="composer_dictation_error_audio">Audio input failed</string>
   <string name="composer_dictation_error_unavailable">Speech recognition is unavailable on this device</string>
+  <string name="composer_dictation_error_backend">Speech recognition service is unavailable. Check the server voice transcription configuration.</string>
   <string name="composer_dictation_error_unknown">Voice input failed</string>
+  <string name="composer_dictation_server_fallback">On-device recognition is unavailable — using server recognition.</string>
   <string name="composer_primary_talk">Start live talk</string>
   <string name="composer_primary_end_talk">End live talk</string>
   <string name="assistant_detail_basic_desc">Configure name, avatar, model, and parameters</string>

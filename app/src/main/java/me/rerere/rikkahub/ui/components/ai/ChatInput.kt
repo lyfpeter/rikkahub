@@ -57,6 +57,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -106,8 +108,12 @@ import me.rerere.rikkahub.data.voice.AndroidChatDictationRecognizer
 import me.rerere.rikkahub.data.voice.ChatDictationController
 import me.rerere.rikkahub.data.voice.ChatDictationFailure
 import me.rerere.rikkahub.data.voice.ChatDictationState
+import me.rerere.rikkahub.data.voice.FallbackChatDictationRecognizer
 import me.rerere.rikkahub.data.voice.LiveVoiceSessionController
 import me.rerere.rikkahub.data.voice.LiveVoiceStatusRow
+import me.rerere.rikkahub.data.voice.ServerChatDictationRecognizer
+import me.rerere.rikkahub.data.voice.VoiceAudioRecorder
+import me.rerere.rikkahub.data.voice.VoiceAudioRecorderDictationRecorder
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.QuickMessage
@@ -121,6 +127,7 @@ import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import org.koin.compose.koinInject
+import java.io.File
 import kotlin.uuid.Uuid
 
 @Composable
@@ -163,11 +170,48 @@ fun ChatInput(
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
 
-    // 本地听写（对齐 openclaw）：partial 只展示，final 追加进输入框
-    val dictation = remember {
+    // 语音：本地录音 → 上传后端 → 后端 STT（客户端不做任何转写）
+    val lyfclawChatService: me.rerere.rikkahub.service.LyfclawChatService = koinInject()
+    val noBotError = stringResource(R.string.lyfclaw_no_available_bot)
+    // 共享的「录音文件 → 后端转写文本」闭包：语音消息与回退听写共用
+    val transcribeAudio: suspend (File) -> String = { file ->
+        val botLabel = settings.lyfclawBotLabel.ifBlank {
+            lyfclawChatService.fetchBots().firstOrNull()?.label.orEmpty()
+        }
+        if (botLabel.isBlank()) throw IllegalStateException(noBotError)
+        val path = lyfclawChatService.uploadAudio(botLabel, file)
+        lyfclawChatService.transcribe(path)
+    }
+    val dictationScope = rememberCoroutineScope()
+    // 闭包随 settings/token 变化，但识别器只构造一次：包一层最新值，避免重建丢在飞会话
+    val latestTranscribe by rememberUpdatedState(transcribeAudio)
+    val latestInputState by rememberUpdatedState(state)
+    val latestFallbackNotice by rememberUpdatedState {
+        toaster.show(
+            message = context.getString(R.string.composer_dictation_server_fallback),
+            type = ToastType.Info,
+        )
+    }
+
+    // 本地听写（对齐 openclaw）：partial 只展示，final 追加进输入框；
+    // 端上识别不可用（无识别服务 / 语言包缺失 / 服务不可达）时自动回退后端 STT。
+    val dictation = remember(dictationScope) {
         ChatDictationController(
-            recognizer = AndroidChatDictationRecognizer(context),
-            onFinalTranscript = { state.appendDictation(it) },
+            recognizer = FallbackChatDictationRecognizer(
+                primary = AndroidChatDictationRecognizer(context),
+                fallback = ServerChatDictationRecognizer(
+                    recorder = VoiceAudioRecorderDictationRecorder(
+                        VoiceAudioRecorder(
+                            outputDir = File(context.cacheDir, "voice/dictation").apply { mkdirs() },
+                            scope = dictationScope,
+                        )
+                    ),
+                    transcribe = { file -> latestTranscribe(file) },
+                    scope = dictationScope,
+                ),
+                onFallbackToServer = { latestFallbackNotice() },
+            ),
+            onFinalTranscript = { latestInputState.appendDictation(it) },
         )
     }
     val dictationState by dictation.state.collectAsState()
@@ -204,19 +248,7 @@ fun ChatInput(
         if (loading && state.isEmpty()) onCancelClick() else onLongSendClick()
     }
 
-    // 语音：本地录音 → 上传后端 → 后端 STT（客户端不做任何转写）
-    val lyfclawChatService: me.rerere.rikkahub.service.LyfclawChatService = koinInject()
-    val noBotError = stringResource(R.string.lyfclaw_no_available_bot)
-    val voiceRecorder = rememberVoiceMessageRecorderState(
-        transcribe = { file ->
-            val botLabel = settings.lyfclawBotLabel.ifBlank {
-                lyfclawChatService.fetchBots().firstOrNull()?.label.orEmpty()
-            }
-            if (botLabel.isBlank()) throw IllegalStateException(noBotError)
-            val path = lyfclawChatService.uploadAudio(botLabel, file)
-            lyfclawChatService.transcribe(path)
-        },
-    )
+    val voiceRecorder = rememberVoiceMessageRecorderState(transcribe = transcribeAudio)
     val asrPermission = rememberPermissionState(PermissionRecordAudio)
     PermissionManager(permissionState = asrPermission)
     var voiceInputMode by remember { mutableStateOf(false) }
@@ -729,6 +761,7 @@ private fun ChatDictationFailure.messageRes(): Int = when (this) {
     ChatDictationFailure.Server -> R.string.composer_dictation_error_network
 
     ChatDictationFailure.NoMatch -> R.string.composer_dictation_error_no_match
+    ChatDictationFailure.Backend -> R.string.composer_dictation_error_backend
     ChatDictationFailure.Unknown -> R.string.composer_dictation_error_unknown
 }
 

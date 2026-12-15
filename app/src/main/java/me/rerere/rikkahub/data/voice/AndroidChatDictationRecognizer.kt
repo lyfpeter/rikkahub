@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 
 /**
  * 端上听写识别器（对齐 openclaw ChatDictation 的本地识别路径）。
@@ -51,8 +52,12 @@ class AndroidChatDictationRecognizer(
 
             override fun onError(error: Int) {
                 if (sessionId != session) return
-                onEvent(ChatDictationRecognitionEvent.Failed(mapError(error)))
+                val failure = mapError(error)
+                Log.w(TAG, "onError code=$error mapped=$failure")
+                // 先释放识别器再上报：回退方拿到 Failed 时端上识别器已 destroy，
+                // 减少 SpeechRecognizer 与 AudioRecord 争抢麦克风的窗口。
                 destroySession(sessionId)
+                onEvent(ChatDictationRecognitionEvent.Failed(failure))
             }
 
             override fun onResults(results: Bundle?) {
@@ -88,13 +93,21 @@ class AndroidChatDictationRecognizer(
     private fun createRecognizer(): SpeechRecognizer? {
         val onDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+        // 端上识别不可用时，仍需系统里存在可用的识别服务；两者都没有说明这台设备
+        // 根本跑不了 SpeechRecognizer（国内无 Google 语音服务的机型常见）。
+        if (!onDevice && !SpeechRecognizer.isRecognitionAvailable(appContext)) {
+            Log.w(TAG, "no speech recognition service available")
+            return null
+        }
         return runCatching {
             if (onDevice) {
+                Log.i(TAG, "using on-device speech recognizer")
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
             } else {
+                Log.i(TAG, "using system speech recognizer")
                 SpeechRecognizer.createSpeechRecognizer(appContext)
             }
-        }.getOrNull()
+        }.onFailure { Log.w(TAG, "createSpeechRecognizer failed", it) }.getOrNull()
     }
 
     private fun buildIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -137,10 +150,20 @@ class AndroidChatDictationRecognizer(
 
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> ChatDictationFailure.PermissionDenied
 
+        // ERROR_CLIENT：无法连接/绑定识别服务（服务缺失或被系统限制）
+        SpeechRecognizer.ERROR_CLIENT -> ChatDictationFailure.NoRecognizer
+
+        // ERROR_SERVER_DISCONNECTED：识别服务端不可达（如国内访问 Google 语音服务）
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> ChatDictationFailure.Network
+
         // ERROR_LANGUAGE_NOT_SUPPORTED / ERROR_LANGUAGE_UNAVAILABLE (API 34)
         12,
         13 -> ChatDictationFailure.Unsupported
 
         else -> ChatDictationFailure.Unknown
+    }
+
+    private companion object {
+        const val TAG = "ChatDictation"
     }
 }
