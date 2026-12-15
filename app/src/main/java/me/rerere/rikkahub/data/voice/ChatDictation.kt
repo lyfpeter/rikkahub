@@ -25,6 +25,7 @@ enum class ChatDictationFailure {
     Network,
     Server,
     NoMatch,
+
     /** 端上识别不可用、回退到后端转写后仍失败（网络 / 未配置 STT / 服务端报错）。 */
     Backend,
     Unknown,
