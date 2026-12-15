@@ -121,12 +121,17 @@ class HomeVM(
         systemPrompt: String,
         runtime: String = "",
         channelTypes: List<String> = listOf("direct"),
+        onFailure: (String) -> Unit = {},
     ) {
         viewModelScope.launch {
             runCatching {
                 lyfclawChatService.createBot(displayName, systemPrompt, runtime, channelTypes)
             }.onSuccess { fetchBots() }
-                .onFailure { e -> _error.value = e.message ?: "Failed to create bot" }
+                .onFailure { e ->
+                    val message = e.message ?: "Failed to create bot"
+                    _error.value = message
+                    onFailure(message)
+                }
         }
     }
 

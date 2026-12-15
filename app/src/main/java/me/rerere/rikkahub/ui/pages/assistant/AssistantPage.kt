@@ -236,7 +236,7 @@ private fun BotItem(
 }
 
 @Composable
-private fun BotEditSheet(
+internal fun BotEditSheet(
     title: String,
     initialDisplayName: String,
     initialSystemPrompt: String,
