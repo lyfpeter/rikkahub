@@ -360,6 +360,16 @@ private fun ChatPageContent(
 
     // 语音气泡回放：整个聊天页共享一个控制器（同一时刻只播一条语音）
     val voicePlayback = remember { VoicePlaybackController(context = context, scope = scope) }
+    // TTS 播报开始时暂停气泡回放（互斥，2026-12-15）：播报是串行队列且
+    // 会随新轮次打断；气泡是用户主动行为优先级更高——播报让路，播完可再点继续。
+    val appEventBus: me.rerere.rikkahub.data.event.AppEventBus = koinInject()
+    LaunchedEffect(Unit) {
+        appEventBus.events.collect { event ->
+            if (event is me.rerere.rikkahub.data.event.AppEvent.VoiceAnnouncementStarting) {
+                voicePlayback.pause()
+            }
+        }
+    }
     DisposableEffect(voicePlayback) {
         onDispose { voicePlayback.release() }
     }

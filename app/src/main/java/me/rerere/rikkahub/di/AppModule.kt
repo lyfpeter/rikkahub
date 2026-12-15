@@ -85,6 +85,13 @@ val appModule = module {
         )
     }
 
+    // TTS 播报队列（应用级单例：连续消息排队播、新轮次打断、播完释放）
+    single {
+        me.rerere.rikkahub.data.voice.VoiceAnnouncementManager(
+            cacheDir = get<android.content.Context>().cacheDir
+        )
+    }
+
     single {
         ChatService(
             context = get(),
@@ -98,6 +105,7 @@ val appModule = module {
             lazyPushManager = lazy { get<LyfclawPushManager>() },
             outboxManager = get(),
             lyfclawSnapshotCacheDao = get(),
+            voiceAnnouncementManager = get(),
         )
     }
 

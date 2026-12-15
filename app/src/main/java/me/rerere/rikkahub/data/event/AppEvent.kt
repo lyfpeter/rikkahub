@@ -29,4 +29,11 @@ sealed class AppEvent {
         val senderName: String,
         val contentPreview: String,
     ) : AppEvent()
+
+    /**
+     * TTS 播报即将开始（2026-12-15）：ChatService 的播报链路发出，聊天页
+     * 消费以暂停语音气泡回放——两套播放器互斥避免混音（气泡回放是用户
+     * 主动行为，播报让路；播报打断逻辑见 VoiceAnnouncementManager）。
+     */
+    data object VoiceAnnouncementStarting : AppEvent()
 }

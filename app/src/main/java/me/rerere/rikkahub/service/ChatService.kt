@@ -128,6 +128,8 @@ class ChatService(
     private val outboxManager: OutboxManager? = null,
     // lyfclaw 快照缓存 DAO：历史回拉按指纹按需拉取（2026-12-14）
     private val lyfclawSnapshotCacheDao: me.rerere.rikkahub.data.db.dao.LyfclawSnapshotCacheDAO? = null,
+    // TTS 播报队列（2026-12-15：修连续叠播/不随轮次打断；可选注入便于单测）
+    private val voiceAnnouncementManager: me.rerere.rikkahub.data.voice.VoiceAnnouncementManager? = null,
 ) {
     init {
         // 冷启动：把上次进程被杀时未派发的消息回灌内存队列。
@@ -730,6 +732,9 @@ class ChatService(
         session: ConversationSession,
         userContent: List<me.rerere.ai.ui.UIMessagePart>,
     ): TurnResult {
+        // 语音播报随轮次打断（2026-12-15）：新一轮开始即停播并清队列——
+        // 用户已在对话，旧播报失义（此前连续消息叠播、永不打断）。
+        voiceAnnouncementManager?.interruptForNewTurn()
         // 群会话：成员非空时走多 bot 串行编排路径（带发言人边界）
         val groupMembers = session.state.value.config?.groupMemberBotLabels.orEmpty()
         if (groupMembers.isNotEmpty()) {
@@ -2777,26 +2782,16 @@ class ChatService(
         val settings = settingsStore.settingsFlow.value
         if (!settings.isLyfclawLoggedIn || !settings.lyfclawVoiceReply) return
         val service = lyfclawChatService ?: return
+        // 无队列管理器时（理论不发生）退化为不播，不再直接裸播
+        val announcement = voiceAnnouncementManager ?: return
         val audio = runCatching { service.synthesize(text) }.getOrNull() ?: return
         if (audio.isEmpty()) return
         runCatching {
-            val tmp = java.io.File(context.cacheDir, "lyfclaw_tts_${System.currentTimeMillis()}.mp3")
-            tmp.writeBytes(audio)
+            // 与语音气泡回放互斥（2026-12-15）：通知页面暂停自己的播放器再开播
+            appEventBus.tryEmit(me.rerere.rikkahub.data.event.AppEvent.VoiceAnnouncementStarting)
             withContext(kotlinx.coroutines.Dispatchers.IO) {
-                android.media.MediaPlayer().apply {
-                    setDataSource(tmp.absolutePath)
-                    setOnCompletionListener {
-                        it.release()
-                        runCatching { tmp.delete() }
-                    }
-                    setOnErrorListener { mp, _, _ ->
-                        mp.release()
-                        runCatching { tmp.delete() }
-                        true
-                    }
-                    prepare()
-                    start()
-                }
+                // 入应用级播报队列：串行播放、随新轮次打断（2026-12-15 修叠播）
+                announcement.enqueue(audio)
             }
         }
     }

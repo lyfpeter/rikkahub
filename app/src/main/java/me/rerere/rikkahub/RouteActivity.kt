@@ -233,6 +233,7 @@ class RouteActivity : ComponentActivity() {
                     is AppEvent.ChatGenerationUpdate -> Unit // 由 ChatNotificationManager 消费
                     is AppEvent.ChatGenerationEnded -> Unit // 由 ChatNotificationManager 消费
                     is AppEvent.LyfclawPushReceived -> Unit // 由 ChatNotificationManager 消费
+                    is AppEvent.VoiceAnnouncementStarting -> Unit // 由聊天页消费（暂停气泡回放）
                 }
             }
         }
