@@ -1,0 +1,113 @@
+package me.rerere.rikkahub.data.voice
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * GPT-Live 全双工语音会话控制器（voice-live-full-duplex P2/P4：`VoiceMode` 的 Live 分支）。
+ *
+ * 与阶梯式（录音→STT→文字轮次→TTS）**并存**的第四态：`Live` = WebRTC 直连
+ * OpenAI Live 做实时对话；`Chained` = 既有阶梯链。本类只管 Live 会话的生命周期
+ * 状态机，编排（转写→发送→播报）不在此——那是阶梯式的职责，不可混用。
+ *
+ * 状态机：`Idle →(start)→ Connecting →(ICE 连通)→ Active`，任何态可 `stop()`
+ * 回 `Idle`；出错落 `Error`（文案可直接展示）后回 `Idle`。
+ *
+ * 会话经 [sessionFactory] 注入（真机传 WebRTC 实现 `LiveVoiceSession(context, …)`；
+ * JVM 单测注入 fake）——Controller 不依赖 Android 类型，状态机语义可纯单测。
+ */
+@Stable
+class LiveVoiceSessionController(
+    private val scope: CoroutineScope,
+    /** 每次拨号新建一条会话（WebRTC 语义：一次实例只 start 一次）。 */
+    private val sessionFactory: (onError: (String) -> Unit) -> LiveVoiceSessionApi,
+) {
+    /** Live 会话阶段。 */
+    enum class Phase { Idle, Connecting, Active, Error }
+
+    var phase by mutableStateOf(Phase.Idle)
+        private set
+
+    /** Error 态的错误文案（进入非 Error 态即清空）。 */
+    var errorMessage by mutableStateOf<String?>(null)
+        private set
+
+    /** 麦克风静音（Active 通话中的一键闭麦）。 */
+    var micMuted by mutableStateOf(false)
+        private set
+
+    private var session: LiveVoiceSessionApi? = null
+    private var startJob: Job? = null
+
+    /** 会话是否在途（Connecting / Active 都算——stop 与 UI 判定用）。 */
+    val inSession: Boolean
+        get() = phase == Phase.Connecting || phase == Phase.Active
+
+    /**
+     * 拨起 Live 会话：SDP 交换 → ICE 连通 → Active。已在途时幂等忽略。
+     *
+     * 权限（RECORD_AUDIO）由调用方（UI 层）先行检查——与阶梯式录音同口径。
+     */
+    fun start() {
+        if (inSession) return
+        phase = Phase.Connecting
+        errorMessage = null
+        startJob = scope.launch {
+            val s = sessionFactory { reason ->
+                // 通话中掉线（ICE disconnected/failed）：等 start 协程外的这条
+                // 回调兜底收尾，避免 Active 卡死在不可用链路上。
+                if (phase == Phase.Active || phase == Phase.Connecting) {
+                    errorMessage = reason
+                    phase = Phase.Error
+                }
+            }
+            session = s
+            try {
+                s.start()
+                if (phase == Phase.Connecting) {
+                    phase = Phase.Active
+                }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                fail("连接超时，请稍后重试")
+            } catch (e: Exception) {
+                fail(e.message ?: "连接失败")
+            }
+        }
+    }
+
+    /** 挂断：取消在途拨号 / 释放会话，回 Idle（幂等）。 */
+    fun stop() {
+        startJob?.cancel()
+        startJob = null
+        session?.close()
+        session = null
+        micMuted = false
+        phase = Phase.Idle
+    }
+
+    /** 切换麦克风静音（仅 Active 有意义；其余态静默忽略）。 */
+    fun toggleMute() {
+        if (phase != Phase.Active) return
+        micMuted = !micMuted
+        session?.setMicMuted(micMuted)
+    }
+
+    private fun fail(message: String) {
+        stop()
+        errorMessage = message
+        phase = Phase.Error
+    }
+
+    /** 从 Error 态手工复位（UI「重试」/「关闭」按钮）。 */
+    fun dismissError() {
+        if (phase == Phase.Error) {
+            phase = Phase.Idle
+            errorMessage = null
+        }
+    }
+}

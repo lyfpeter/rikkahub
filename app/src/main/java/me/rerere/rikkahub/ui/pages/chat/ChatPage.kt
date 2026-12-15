@@ -85,6 +85,7 @@ import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.voice.LiveVoiceSessionController
 import me.rerere.rikkahub.data.voice.VoicePlaybackController
 import me.rerere.rikkahub.service.ChatError
 import me.rerere.rikkahub.service.LyfclawChatService
@@ -360,6 +361,22 @@ private fun ChatPageContent(
 
     // 语音气泡回放：整个聊天页共享一个控制器（同一时刻只播一条语音）
     val voicePlayback = remember { VoicePlaybackController(context = context, scope = scope) }
+    // GPT-Live 全双工（voice-live P2）：SDP 经后端代理（key 不出后端），音频 WebRTC 直连。
+    val liveVoiceController = remember {
+        LiveVoiceSessionController(
+            scope = scope,
+            sessionFactory = { onError ->
+                me.rerere.rikkahub.data.voice.LiveVoiceSession(
+                    context = context,
+                    sdpExchange = { offer -> lyfclawChatService.exchangeLiveSdp(offer) },
+                    onError = onError,
+                )
+            },
+        )
+    }
+    DisposableEffect(liveVoiceController) {
+        onDispose { liveVoiceController.stop() }
+    }
     // TTS 播报开始时暂停气泡回放（互斥，2026-12-15）：播报是串行队列且
     // 会随新轮次打断；气泡是用户主动行为优先级更高——播报让路，播完可再点继续。
     val appEventBus: me.rerere.rikkahub.data.event.AppEventBus = koinInject()
@@ -478,6 +495,7 @@ private fun ChatPageContent(
                             chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
                         }
                     },
+                    liveVoiceController = liveVoiceController,
                 )
             },
             containerColor = Color.Transparent,

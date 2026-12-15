@@ -160,6 +160,9 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
 
         // lyfclaw 回复语音播报（12-08 direct-media：回复完成调 /voice/tts 播放）
         plain(LYFCLAW_VOICE_REPLY, Settings::lyfclawVoiceReply) { copy(lyfclawVoiceReply = it) },
+
+        // lyfclaw 语音输入模式（voice-live-full-duplex：Chained 阶梯式 / Live 全双工）
+        json(LYFCLAW_VOICE_MODE, Settings::lyfclawVoiceMode) { copy(lyfclawVoiceMode = it) },
     )
 }
 

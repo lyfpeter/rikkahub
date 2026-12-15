@@ -77,6 +77,12 @@ data class Settings(
      * `/voice/tts` 合成（服务端 STT/TTS 用 REST API），客户端下载音频并播放。
      */
     val lyfclawVoiceReply: Boolean = false,
+    /**
+     * 语音输入模式（voice-live-full-duplex §10 决策点 3，双模式并存）：
+     * `Chained` = 阶梯式（录音→后端 STT→文字轮次→TTS 播报，默认）；
+     * `Live` = GPT-Live 全双工（WebRTC 直连实时对话，需后端配 Live provider）。
+     */
+    val lyfclawVoiceMode: VoiceMode = VoiceMode.CHAINED,
 ) {
     /**
      * 是否已登录 lyfclaw 服务端（baseUrl 已填 + token 在手）。
@@ -95,6 +101,15 @@ data class Settings(
         // 构造一个用于初始化的settings, 但它不能用于保存，防止使用初始值存储
         fun dummy() = Settings(init = true)
     }
+}
+
+@Serializable
+enum class VoiceMode {
+    @SerialName("chained")
+    CHAINED,
+
+    @SerialName("live")
+    LIVE,
 }
 
 @Serializable

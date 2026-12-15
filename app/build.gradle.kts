@@ -334,6 +334,9 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
 
+    // WebRTC (GPT-Live 全双工语音, 音频数据面直连)
+    implementation(libs.webrtc.android)
+
     // Apache Commons Text
     implementation(libs.commons.text)
 

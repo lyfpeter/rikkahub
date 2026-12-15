@@ -36,6 +36,7 @@ import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.data.datastore.VoiceMode
 import me.rerere.rikkahub.utils.RomBrand
 import me.rerere.rikkahub.utils.isIgnoringBatteryOptimizations
 import me.rerere.rikkahub.utils.openAutoStartSettings
@@ -216,6 +217,24 @@ fun SettingPreferencesNotificationPage(vm: SettingVM = koinViewModel()) {
                             supportingContent = { Text(stringResource(R.string.setting_page_preferences_notification_lyfclaw_voice_reply_desc)) },
                             headlineContent = { Text(stringResource(R.string.setting_page_preferences_notification_lyfclaw_voice_reply)) },
                         )
+                        // 语音输入模式（voice-live P2：Chained 阶梯式 / Live 全双工）
+                        formItem(
+                            headlineContent = { Text("语音输入模式") },
+                            supportingContent = { Text("阶梯式＝录音→识别→文字轮次；Live＝GPT-Live 全双工实时对话（需服务端已配置）") },
+                        ) {
+                            ConnectedChoiceButtons(
+                                options = VoiceMode.entries,
+                                selected = settings.lyfclawVoiceMode,
+                                onSelect = { mode ->
+                                    vm.updateSettings { it.copy(lyfclawVoiceMode = mode) }
+                                },
+                            ) { mode, selected ->
+                                ConnectedChoiceLabel(
+                                    text = if (mode == VoiceMode.CHAINED) "阶梯式" else "Live",
+                                    selected = selected,
+                                )
+                            }
+                        }
                         if (settings.lyfclawBackgroundPush) {
                             // 电池优化白名单
                             if (batteryOptimized) {

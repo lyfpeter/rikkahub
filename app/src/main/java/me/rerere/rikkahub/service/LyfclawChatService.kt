@@ -837,6 +837,33 @@ class LyfclawChatService(
     }
 
     /**
+     * GPT-Live SDP 交换（`POST /api/tenant/voice/live/sdp`，voice-live P2）：把本端
+     * WebRTC offer 交给**后端代理**换 Live session 的 answer（provider key 不出后端）。
+     *
+     * @return SDP answer；后端拒绝（无 key / 上游失败）返回 null（含 error 文案时抛
+     *   [IllegalStateException] 便于 UI 展示原因）。
+     */
+    suspend fun exchangeLiveSdp(sdpOffer: String): String? {
+        val (baseUrl, token) = requireContext()
+        val payload = buildJsonObject {
+            put("sdp_offer", sdpOffer)
+        }
+        return execute("Live SDP", {
+            url("$baseUrl/api/tenant/voice/live/sdp")
+            post(payload.toString().toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { body ->
+            val obj = json.parseToJsonElement(body).jsonObject
+            if (obj["success"]?.jsonPrimitive?.contentOrNull != "true") {
+                val error = obj["error"]?.jsonPrimitive?.contentOrNull
+                throw IllegalStateException(error ?: "Live SDP exchange failed")
+            }
+            obj["sdp_answer"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    /**
      * 回传工具审批决策（`POST /api/tenant/sessions/{session_id}/tool-approval`）。
      *
      * 服务端 `decide_approval` 幂等：重复 / 未知 id / 过期 → `ok=false` 带 reason

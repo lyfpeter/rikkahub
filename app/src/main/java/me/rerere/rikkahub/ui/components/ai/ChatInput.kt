@@ -95,7 +95,10 @@ import me.rerere.hugeicons.stroke.Voice
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.datastore.VoiceMode
 import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
+import me.rerere.rikkahub.data.voice.LiveVoiceSessionController
+import me.rerere.rikkahub.data.voice.LiveVoiceStatusRow
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.QuickMessage
@@ -135,6 +138,8 @@ fun ChatInput(
     onResumeMessageQueue: () -> Unit = {},
     // 录音条「发送」回调：把音频产出 + 转写文本作为一轮消息提交（音频供气泡回放，文本供后端）
     onVoiceMessageSend: (VoiceMessageSendRequest) -> Unit = {},
+    // GPT-Live 全双工会话控制器（voice-live P2）：非空且模式为 Live 时麦克风按钮拨起实时通话
+    liveVoiceController: LiveVoiceSessionController? = null,
     // 发件箱失败停牌（outbox FAILED）：输入区下方横幅，用户可重试 / 放弃
     failedOutbox: List<me.rerere.rikkahub.service.OutboxFailedItem> = emptyList(),
     onRetryFailedOutbox: (me.rerere.rikkahub.service.OutboxFailedItem) -> Unit = {},
@@ -184,6 +189,9 @@ fun ChatInput(
     val asrPermission = rememberPermissionState(PermissionRecordAudio)
     PermissionManager(permissionState = asrPermission)
     var voiceInputMode by remember { mutableStateOf(false) }
+    // Live 全双工（voice-live P2）：麦克风点击行为按模式分流。已在通话中时点击 = 挂断。
+    val liveMode = settings.lyfclawVoiceMode == VoiceMode.LIVE
+    val liveController = if (liveMode) liveVoiceController else null
     // 组件销毁时确保录音条释放麦克风
     DisposableEffect(voiceRecorder) {
         onDispose { voiceRecorder.dispose() }
@@ -293,7 +301,20 @@ fun ChatInput(
                         MediaFileInputRow(state = state)
                     }
 
-                    if (voiceInputMode) {
+                    if (liveController != null && liveController.phase != LiveVoiceSessionController.Phase.Idle) {
+                        // Live 通话状态条：Connecting（拨号中）/ Active（通话中，可闭麦）/
+                        // Error（挂断原因 + 手动关）。期间不进阶梯式录音条 / 键盘。
+                        LiveVoiceStatusRow(
+                            phase = liveController.phase,
+                            micMuted = liveController.micMuted,
+                            errorMessage = liveController.errorMessage,
+                            onToggleMute = { liveController.toggleMute() },
+                            onDismiss = {
+                                liveController.stop()
+                                liveController.dismissError()
+                            },
+                        )
+                    } else if (voiceInputMode) {
                         VoiceMessageRecorder(
                             phase = voiceRecorder.phase,
                             elapsedMs = voiceRecorder.elapsedMs,
@@ -363,9 +384,23 @@ fun ChatInput(
                         Box(
                             modifier = Modifier
                                 .size(30.dp)
-                                .pointerInput(voiceInputMode) {
+                                .pointerInput(voiceInputMode, liveController != null) {
                                     detectTapGestures(
                                         onTap = {
+                                            val live = liveController
+                                            if (live != null) {
+                                                // Live 全双工：点击 = 拨起 / 挂断，不进阶梯式录音条
+                                                if (live.inSession) {
+                                                    live.stop()
+                                                } else if (live.phase == LiveVoiceSessionController.Phase.Error) {
+                                                    live.dismissError()
+                                                } else if (asrPermission.allRequiredPermissionsGranted) {
+                                                    live.start()
+                                                } else {
+                                                    asrPermission.requestPermissions()
+                                                }
+                                                return@detectTapGestures
+                                            }
                                             if (voiceInputMode) {
                                                 // 退出语音模式：丢弃未发送的录音
                                                 voiceRecorder.delete()
@@ -376,6 +411,7 @@ fun ChatInput(
                                             }
                                         },
                                         onLongPress = {
+                                            if (liveController != null) return@detectTapGestures
                                             if (!asrPermission.allRequiredPermissionsGranted) {
                                                 asrPermission.requestPermissions()
                                                 return@detectTapGestures
@@ -389,13 +425,22 @@ fun ChatInput(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
+                            val livePhase = liveController?.phase
                             Icon(
-                                imageVector = if (voiceInputMode || pttActive) HugeIcons.Keyboard else HugeIcons.Voice,
+                                imageVector = when {
+                                    liveController != null && (livePhase == LiveVoiceSessionController.Phase.Connecting ||
+                                        livePhase == LiveVoiceSessionController.Phase.Active) -> HugeIcons.Cancel01
+                                    voiceInputMode || pttActive -> HugeIcons.Keyboard
+                                    else -> HugeIcons.Voice
+                                },
                                 contentDescription = stringResource(R.string.asr_button_content_description),
-                                tint = if (voiceInputMode || pttActive) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = when {
+                                    liveController != null && livePhase == LiveVoiceSessionController.Phase.Active ->
+                                        MaterialTheme.colorScheme.primary
+                                    liveController != null && livePhase == LiveVoiceSessionController.Phase.Connecting ->
+                                        MaterialTheme.colorScheme.tertiary
+                                    voiceInputMode || pttActive -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                             )
                         }
