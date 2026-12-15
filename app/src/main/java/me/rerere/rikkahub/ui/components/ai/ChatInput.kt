@@ -306,6 +306,7 @@ fun ChatInput(
                         // Error（挂断原因 + 手动关）。期间不进阶梯式录音条 / 键盘。
                         LiveVoiceStatusRow(
                             phase = liveController.phase,
+                            wavePhase = liveController.wavePhase,
                             micMuted = liveController.micMuted,
                             errorMessage = liveController.errorMessage,
                             onToggleMute = { liveController.toggleMute() },

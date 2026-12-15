@@ -23,6 +23,7 @@ import java.io.Closeable
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+import kotlin.math.sqrt
 
 /**
  * Live 会话的最小接口（供 [LiveVoiceSessionController] 编排；测试注入 fake 用）。
@@ -63,6 +64,8 @@ class LiveVoiceSession(
     private val onError: ((String) -> Unit)? = null,
     /** Live 事件回调（DataChannel `oai-events` 的消息文本；P3 委托桥的数据源）。 */
     private val onEvent: ((String) -> Unit)? = null,
+    /** 远端播放包络（0..1，平滑后；波形 Speaking 相电平）。 */
+    private val onRemoteLevel: ((Float) -> Unit)? = null,
     private val iceServers: List<PeerConnection.IceServer> = listOf(
         // Live API 的 SDP 已含流媒体候选，标准 STUN 仅为本端候选兜底。
         PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
@@ -78,11 +81,39 @@ class LiveVoiceSession(
     private var peerConnection: PeerConnection? = null
     private var audioSource: AudioSource? = null
     private var micTrack: AudioTrack? = null
+    private var remoteAudioTrack: AudioTrack? = null
     private var eventsChannel: DataChannel? = null
 
     /** ICE 状态为 connected / completed 时完成——音频链路确立。 */
     private val connected = CompletableDeferred<Unit>()
     private var closed = false
+
+    /**
+     * 远端播放包络 sink（Speaking 相的真实电平）：10ms 帧算 RMS →
+     * [SmoothLevelMeter] 平滑后经 [onRemoteLevel] 上抛（0..1）。
+     */
+    private val remoteLevelMeter = SmoothLevelMeter()
+    private val remoteLevelSink = object : org.webrtc.AudioTrackSink {
+        override fun onData(
+            audioData: java.nio.ByteBuffer,
+            bitsPerSample: Int,
+            sampleRate: Int,
+            numberOfChannels: Int,
+            numberOfFrames: Int,
+            totalFrames: Long,
+        ) {
+            val shorts = audioData.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            var sum = 0.0
+            val count = shorts.remaining()
+            if (count == 0) return
+            for (i in 0 until count) {
+                val sample = shorts[i].toDouble()
+                sum += sample * sample
+            }
+            val rms = sqrt(sum / count) / Short.MAX_VALUE
+            onRemoteLevel?.invoke(remoteLevelMeter.update(rms.toFloat()))
+        }
+    }
 
     /**
      * 建立与 Live 模型的音频通道（阻塞至 ICE 连通或失败）。
@@ -153,7 +184,12 @@ class LiveVoiceSession(
                 override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
                 override fun onIceCandidate(candidate: IceCandidate?) = Unit
                 override fun onAddStream(stream: MediaStream?) {
-                    // 远端音频轨自动绑扬声器（WebRTC 内建音频设备模块），无手动操作。
+                    // 远端音频轨自动绑扬声器（WebRTC 内建音频设备模块）；顺手挂
+                    // sink 取播放包络（波形 Speaking 相的真实电平来源）。
+                    stream?.audioTracks?.firstOrNull()?.let { track ->
+                        remoteAudioTrack = track
+                        track.addSink(remoteLevelSink)
+                    }
                 }
                 override fun onRemoveStream(stream: MediaStream?) = Unit
                 override fun onDataChannel(channel: DataChannel?) {
@@ -248,6 +284,8 @@ class LiveVoiceSession(
         if (closed) return
         closed = true
         connected.cancel()
+        remoteAudioTrack?.removeSink(remoteLevelSink)
+        remoteAudioTrack = null
         eventsChannel?.unregisterObserver()
         eventsChannel?.close()
         eventsChannel = null

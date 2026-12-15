@@ -382,6 +382,7 @@ private fun ChatPageContent(
                     onError = onError,
                     // 桥未就绪（Active 前后毫秒差）由 Controller 缓冲，不丢委托。
                     onEvent = { raw -> controllerRef?.onLiveEvent(raw) },
+                    onRemoteLevel = { level -> controllerRef?.onRemoteLevel(level) },
                 )
             },
             delegateBridgeFactory = {

@@ -48,6 +48,30 @@ class LiveVoiceSessionController(
     var micMuted by mutableStateOf(false)
         private set
 
+    /** 对方（Live 模型）播放电平（0..1 平滑包络；近端说话的 Listening 判定靠它）。 */
+    var remoteLevel by mutableStateOf(0f)
+        private set
+
+    /** 播放静默阈值：低于它视为对方未在说话（Listening 态判定）。 */
+    private var lastRemoteActiveAtMs = 0L
+
+    /**
+     * 当前**波形相位**（四相可视化模型，见 [VoiceWavePhase]）：
+     * Idle/Error → Idle；Connecting → Thinking；Active → 按远端电平分
+     * Listening（对方静默，轮到我们） / Speaking（对方播放中，电平超阈 600ms 内）。
+     */
+    val wavePhase: VoiceWavePhase
+        get() = when (phase) {
+            Phase.Idle, Phase.Error -> VoiceWavePhase.Idle
+            Phase.Connecting -> VoiceWavePhase.Thinking
+            Phase.Active ->
+                if (System.currentTimeMillis() - lastRemoteActiveAtMs < REMOTE_HOLD_MS) {
+                    VoiceWavePhase.Speaking(remoteLevel)
+                } else {
+                    VoiceWavePhase.Listening(remoteLevel)
+                }
+        }
+
     private var session: LiveVoiceSessionApi? = null
     private var startJob: Job? = null
     private var delegateBridge: LiveVoiceDelegateBridge? = null
@@ -119,6 +143,14 @@ class LiveVoiceSessionController(
         }
     }
 
+    /** 远端播放电平入口（session 的 onRemoteLevel 直通；驱动 Speaking 相）。 */
+    fun onRemoteLevel(level: Float) {
+        remoteLevel = level
+        if (level >= REMOTE_ACTIVE_LEVEL) {
+            lastRemoteActiveAtMs = System.currentTimeMillis()
+        }
+    }
+
     /** Live 事件入口（session.onEvent 直通）；桥未接时缓冲不丢。 */
     fun onLiveEvent(raw: String) {
         val bridge = delegateBridge
@@ -139,6 +171,8 @@ class LiveVoiceSessionController(
         session?.close()
         session = null
         micMuted = false
+        remoteLevel = 0f
+        lastRemoteActiveAtMs = 0L
         phase = Phase.Idle
     }
 
@@ -166,5 +200,9 @@ class LiveVoiceSessionController(
     private companion object {
         /** 事件缓冲上限（桥持续不可用时防泄漏；超限丢最老的）。 */
         const val MAX_BUFFERED_EVENTS = 32
+
+        /** 远端电平保持窗（ms）：超阈值刷新时间戳，600ms 无刷新回 Listening。 */
+        const val REMOTE_HOLD_MS = 600L
+        const val REMOTE_ACTIVE_LEVEL = 0.08f
     }
 }
