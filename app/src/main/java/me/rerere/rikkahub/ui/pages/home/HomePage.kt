@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.BubbleChat
 import me.rerere.hugeicons.stroke.Compass01
 import me.rerere.hugeicons.stroke.Delete01
@@ -70,6 +71,7 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.getOrCreateLyfclawBotConversationId
+import me.rerere.rikkahub.ui.pages.assistant.BotEditSheet
 import me.rerere.rikkahub.ui.pages.assistant.GroupCreateSheet
 import me.rerere.rikkahub.ui.pages.chat.groupConversationTitle
 import me.rerere.rikkahub.ui.pages.setting.SettingPage
@@ -455,8 +457,11 @@ private fun ContactsTab(vm: HomeVM) {
     val navController = LocalNavController.current
     val context = LocalContext.current
     val bots by vm.bots.collectAsStateWithLifecycle()
+    val runtimes by vm.runtimes.collectAsStateWithLifecycle()
     val settings by settingsState()
     val toaster = LocalToaster.current
+    var showAddMenu by remember { mutableStateOf(false) }
+    var showCreateBotSheet by remember { mutableStateOf(false) }
     var showCreateGroupSheet by remember { mutableStateOf(false) }
     val botNameByLabel = remember(bots) {
         bots.associate { it.label to (it.displayName ?: "").ifBlank { it.label } }
@@ -473,11 +478,33 @@ private fun ContactsTab(vm: HomeVM) {
         TopAppBar(
             title = { Text(stringResource(R.string.home_tab_contacts)) },
             actions = {
-                if (bots.size >= 2) {
-                    IconButton(onClick = { showCreateGroupSheet = true }) {
+                Box {
+                    IconButton(onClick = { showAddMenu = true }) {
                         Icon(
-                            HugeIcons.UserMultiple,
-                            contentDescription = stringResource(R.string.group_chat_new),
+                            HugeIcons.Add01,
+                            contentDescription = stringResource(R.string.home_contacts_add),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showAddMenu,
+                        onDismissRequest = { showAddMenu = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.group_chat_new)) },
+                            leadingIcon = { Icon(HugeIcons.UserMultiple, null) },
+                            enabled = bots.size >= 2,
+                            onClick = {
+                                showAddMenu = false
+                                showCreateGroupSheet = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.home_contacts_add_bot)) },
+                            leadingIcon = { Icon(HugeIcons.Add01, null) },
+                            onClick = {
+                                showAddMenu = false
+                                showCreateBotSheet = true
+                            },
                         )
                     }
                 }
@@ -518,6 +545,24 @@ private fun ContactsTab(vm: HomeVM) {
                     },
                     onError = { message -> toaster.show(message, type = ToastType.Error) },
                 )
+            },
+        )
+    }
+
+    if (showCreateBotSheet) {
+        BotEditSheet(
+            title = stringResource(R.string.assistant_page_bot_new_title),
+            initialDisplayName = "",
+            initialSystemPrompt = "",
+            initialRuntime = "auto",
+            availableRuntimes = runtimes,
+            isCreate = true,
+            onDismiss = { showCreateBotSheet = false },
+            onSave = { displayName, systemPrompt, runtime, channelTypes ->
+                showCreateBotSheet = false
+                vm.createBot(displayName, systemPrompt, runtime, channelTypes) { message ->
+                    toaster.show(message, type = ToastType.Error)
+                }
             },
         )
     }

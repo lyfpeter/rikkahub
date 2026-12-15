@@ -1881,6 +1881,8 @@
   <string name="lyfclaw_outbox_dismiss">Discard</string>
   <string name="home_tab_chats">Chats</string>
   <string name="home_tab_contacts">Contacts</string>
+  <string name="home_contacts_add">Add</string>
+  <string name="home_contacts_add_bot">Add Bot</string>
   <string name="home_tab_discover">Discover</string>
   <string name="home_tab_me">Me</string>
   <string name="home_discover_schedule">Scheduled Tasks</string>

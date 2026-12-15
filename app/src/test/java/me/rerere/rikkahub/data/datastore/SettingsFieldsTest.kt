@@ -124,6 +124,7 @@ private val SAMPLE = Settings(
     enabledMcpServices = setOf("mcp1"),
     lyfclawBackgroundPush = true,
     lyfclawVoiceReply = true,
+    lyfclawVoiceMode = VoiceMode.LIVE,
 )
 
 private val STORED_KEYS = setOf(
@@ -163,4 +164,5 @@ private val STORED_KEYS = setOf(
     "enabled_mcp_services",
     "lyfclaw_background_push",
     "lyfclaw_voice_reply",
+    "lyfclaw_voice_mode",
 )
