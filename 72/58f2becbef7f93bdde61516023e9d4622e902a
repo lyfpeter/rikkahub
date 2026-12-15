@@ -1,0 +1,58 @@
+app/src/main/java/me/rerere/rikkahub/data/datastore/Settings.kt
+  s_ce8587a9196b53::t_c2785ca66dcc57 81-91
+  s_ce8587a9196b53::t_b2c8ff9f64dda6 92-93
+app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
+  s_ce8587a9196b53::t_a51e8e591697a2 241,251-252,338
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_ce8587a9196b53::t_a0e7ae1a3d68ab 1250,2382,2457
+app/src/main/java/me/rerere/rikkahub/service/FcmTokenManager.kt
+  s_ce8587a9196b53::t_aa09bcc3ca83dc 57
+app/src/main/java/me/rerere/rikkahub/service/LyfclawFirebaseMessagingService.kt
+  s_ce8587a9196b53::t_1bde659f852e9f 81
+app/src/main/java/me/rerere/rikkahub/service/LyfclawPushManager.kt
+  s_ce8587a9196b53::t_f0aa28cc6df51e 67,80,112,215
+app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
+  s_ce8587a9196b53::t_8fd1c25af959ef 541
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatDrawer.kt
+  s_ce8587a9196b53::t_efd8a003a53ff7 166,168,310,314,347,363,473
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
+  s_ce8587a9196b53::t_e96c907989d96b 155,226,636,672,688,693,726,737,765,789
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
+  s_ce8587a9196b53::t_3dba073e5256e1 94,104
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/ExtensionsPage.kt
+  s_ce8587a9196b53::t_1c694413a7ddcd 39,64,91
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/mcp/McpServicesPage.kt
+  s_ce8587a9196b53::t_6d8aa9c8f3e383 57
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/skills/SkillsPage.kt
+  s_ce8587a9196b53::t_60d27e8fe699d8 90
+app/src/main/java/me/rerere/rikkahub/ui/pages/home/HomePage.kt
+  s_ce8587a9196b53::t_1f420b70bc4694 534
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingAboutPage.kt
+  s_ce8587a9196b53::t_8a5e0d992bfc34 75
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
+  s_ce8587a9196b53::t_74a90822f02acb 130,190
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesNotificationPage.kt
+  s_ce8587a9196b53::t_77a1e14b338d0f 196
+app/src/main/java/me/rerere/rikkahub/ui/pages/stats/StatsPage.kt
+  s_ce8587a9196b53::t_61c88e33ceb9aa 97,130
+app/src/main/java/me/rerere/rikkahub/ui/pages/stats/StatsVM.kt
+  s_ce8587a9196b53::t_c24f602932b2d9 98-100,104
+app/src/main/java/me/rerere/rikkahub/utils/UpdateChecker.kt
+  s_ce8587a9196b53::t_cec8338c83c85c 59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "7258f2becbef7f93bdde61516023e9d4622e902a",
+  "prompts": {},
+  "sessions": {
+    "s_ce8587a9196b53": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3083eda6-80de-4626-aa76-b03415084b8e",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf37 <liyf37@chinatelecom.cn>"
+    }
+  }
+}

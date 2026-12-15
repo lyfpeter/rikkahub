@@ -1,0 +1,23 @@
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
+  s_32e877046a9c10::t_7741adf07634b3 337
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ToolVerbGroups.kt
+  s_32e877046a9c10::t_7e5789c76d6f79 55-62,66,77
+app/src/test/java/me/rerere/rikkahub/ui/components/message/ToolVerbGroupsTest.kt
+  s_32e877046a9c10::t_92a6f7f2c1b3cb 1-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "70584325e23a38fe3d916d411c9cd033b85deff5",
+  "prompts": {},
+  "sessions": {
+    "s_32e877046a9c10": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_32e877046a9c10",
+        "model": "unknown"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

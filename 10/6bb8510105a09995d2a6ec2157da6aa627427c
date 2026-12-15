@@ -1,0 +1,49 @@
+app/src/test/java/me/rerere/rikkahub/service/LyfclawSnapshotCacheTest.kt
+  s_3ba5bab2c1a37e::t_0f025ec3b41900 1-71
+app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_35_36.kt
+  s_3ba5bab2c1a37e::t_69a96885f7f243 1-28
+app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt
+  s_3ba5bab2c1a37e::t_548225ebbe6a3f 16
+  s_3ba5bab2c1a37e::t_19ec56e3c6181d 35
+app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
+  s_3ba5bab2c1a37e::t_8cdf48b07ef57a 100
+app/build.gradle.kts
+  s_3ba5bab2c1a37e::t_7b46528afb9512 29-30
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_3ba5bab2c1a37e::t_fccbfb2c938e81 126-127
+  s_3ba5bab2c1a37e::t_e88a429592d973 1272-1277,1279-1283,1305-1318,1326-1334,1336-1354,1360-1361
+  s_3ba5bab2c1a37e::t_32b32f1ecf7187 1602-1622
+  s_3ba5bab2c1a37e::t_fc56e6c8a85b7c 1362,2607-2611
+  s_3ba5bab2c1a37e::t_7f84c2a113c751 1892-1893,1895
+  s_3ba5bab2c1a37e::t_33b2e7ceb718a6 1428-1431
+app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
+  s_3ba5bab2c1a37e::t_a76bda5987a1dd 99-100
+  s_3ba5bab2c1a37e::t_0a2c60ce1085e7 49,51
+  s_3ba5bab2c1a37e::t_88903dfbcc68fe 23
+  s_3ba5bab2c1a37e::t_e41104b52c3e2f 12
+app/src/main/java/me/rerere/rikkahub/di/DataSourceModule.kt
+  s_3ba5bab2c1a37e::t_3846a96fabd3f9 80-83
+app/src/main/java/me/rerere/rikkahub/data/db/entity/LyfclawSnapshotCacheEntity.kt
+  s_3ba5bab2c1a37e::t_4ebd3416b8ef0d 1-24,26-36
+  s_3ba5bab2c1a37e::t_c9761585c2f737 25
+app/src/main/java/me/rerere/rikkahub/data/db/dao/LyfclawSnapshotCacheDAO.kt
+  s_3ba5bab2c1a37e::t_4bd5de98bb623c 1-22
+app/schemas/me.rerere.rikkahub.data.db.AppDatabase/36.json
+  s_3ba5bab2c1a37e::t_11d9f1cc0de4c2 1-753
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "106bb8510105a09995d2a6ec2157da6aa627427c",
+  "prompts": {},
+  "sessions": {
+    "s_3ba5bab2c1a37e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7f6ffac0-55e1-4336-a54f-997e8c05a3db",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

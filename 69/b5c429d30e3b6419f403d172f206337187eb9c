@@ -1,0 +1,31 @@
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_50b59fda753c62::t_94740667185de8 902
+  s_50b59fda753c62::t_270521eb6f3f16 783-785
+  s_50b59fda753c62::t_2ac23156bae397 1535-1536,1541-1549,1566-1567,1575-1576,1582,1586-1587
+  s_50b59fda753c62::t_2a193f0c20a42d 1550-1565,1568-1574,1577-1581,1583-1585
+  s_50b59fda753c62::t_517ece76b8c4d2 611-633
+  s_50b59fda753c62::t_c2e7e03f760a49 1588
+app/src/main/java/me/rerere/rikkahub/service/LyfclawChatService.kt
+  s_50b59fda753c62::t_b845c8e071c2f0 695-715
+  s_50b59fda753c62::t_2fb31b6d56f647 646-651
+  s_50b59fda753c62::t_661b8ce4e24dd7 16
+  s_50b59fda753c62::t_a368fcdbf476fb 353-387
+  s_50b59fda753c62::t_7adbeda677edcf 352
+  s_50b59fda753c62::t_7121f2e5935fba 694
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "69b5c429d30e3b6419f403d172f206337187eb9c",
+  "prompts": {},
+  "sessions": {
+    "s_50b59fda753c62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6277ec8d-1128-4fb6-9901-4ab2fe665c2d",
+        "model": "xing4.1-flash-preview"
+      },
+      "human_author": "liyf37 <liyf37@chinatelecom.cn>"
+    }
+  }
+}
