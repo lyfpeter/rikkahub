@@ -12,6 +12,7 @@ plugins {
     alias(libs.plugins.google.services)
     alias(libs.plugins.firebase.crashlytics)
     alias(libs.plugins.baselineprofile)
+    alias(libs.plugins.openapi.generator)
 }
 
 android {
@@ -169,6 +170,43 @@ tasks.register("buildAll") {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+
+// ── lyfclaw tenant 契约 model 生成（openapi-generator，2026-12-15）────────────
+// 输入：父仓 shared/contracts/openapi/tenant-responses.openapi.json（后端
+// pydantic response_model 导出，scripts/export_tenant_response_contracts.py）。
+// 只生成 **model 层**（data class）；API client 不用——现有 OkHttp execute helper
+// 已覆盖。产物落 build/generated（不进版本库），编译期自动重生成：后端契约改 →
+// 本模块编译失败（字段级），不再依赖测试期发现。
+openApiGenerate {
+    generatorName.set("kotlin")
+    // 3.0 版输入：openapi-generator 对 3.1 支持仍 beta（7.14.0 实测 Code generation failed），
+    // 导出脚本同步产出 3.0 降级版（anyOf null → nullable: true）
+    inputSpec.set(rootProject.file("../../shared/contracts/openapi/tenant-responses-3.0.openapi.json").absolutePath)
+    outputDir.set("$buildDir/generated/lyfclaw-contracts")
+    packageName.set("me.rerere.rikkahub.data.lyfclawcontracts")
+    // 只生成 model（data class）；API 层不用生成（现有 OkHttp execute helper 已覆盖）
+    globalProperties.put("modelDocs", "false")
+    globalProperties.put("models", "")
+    globalProperties.put("apis", "false")
+    globalProperties.put("supportingFiles", "false")
+    configOptions.put("sourceFolder", "src/main/kotlin")
+    configOptions.put("serializationLibrary", "kotlinx_serialization")
+    // number → Double（默认 BigDecimal 需 @Contextual 序列化器，kotlinx 运行时不支持）
+    // importMappings 防生成器把 Double 当外部类 import（import ...models.Double 非法）
+    typeMappings.put("number", "Double")
+    importMappings.put("Double", "kotlin.Double")
+}
+
+// Android sourceSet 挂生成目录；依赖生成任务保证编译期新鲜
+android {
+    sourceSets {
+        getByName("main") {
+            kotlin.srcDir("$buildDir/generated/lyfclaw-contracts/src/main/kotlin")
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn("openApiGenerate") }
 
 kotlin {
     compilerOptions {
