@@ -1,0 +1,38 @@
+app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
+  s_509ac2f71f69f5::t_3471759c1b74f4 60-61,111,114-116,130,173-198,200-214,251
+  s_c9b02af3629f7b::t_418bbe9e657b4b 764
+app/src/test/java/me/rerere/rikkahub/data/datastore/SettingsFieldsTest.kt
+  s_509ac2f71f69f5::t_bff837574265cc 127,167
+app/src/main/java/me/rerere/rikkahub/data/voice/AndroidChatDictationRecognizer.kt
+  s_c9b02af3629f7b::t_43aaa0a94dab32 10,55-58,60,96-101,104,107,110,153-158,165-168
+app/src/main/java/me/rerere/rikkahub/data/voice/ChatDictation.kt
+  s_c9b02af3629f7b::t_39291d2c5d4f07 28-29
+app/src/main/java/me/rerere/rikkahub/data/voice/FallbackChatDictationRecognizer.kt
+  s_509ac2f71f69f5::t_6a42bcf38b2177 1-130
+app/src/main/java/me/rerere/rikkahub/data/voice/ServerChatDictationRecognizer.kt
+  s_c9b02af3629f7b::t_330e926f2abfc4 1-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "8c9b238b20a7be4c892150a3c60a4c880dc88212",
+  "prompts": {},
+  "sessions": {
+    "s_509ac2f71f69f5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27aaa-e176-72a0-b671-9e8a87c0a602",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    },
+    "s_c9b02af3629f7b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3ea73177-5b7a-4858-93f8-c20ef4cc1b10",
+        "model": "unknown"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
