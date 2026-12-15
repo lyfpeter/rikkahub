@@ -26,6 +26,13 @@ class LiveVoiceSessionController(
     private val scope: CoroutineScope,
     /** 每次拨号新建一条会话（WebRTC 语义：一次实例只 start 一次）。 */
     private val sessionFactory: (onError: (String) -> Unit) -> LiveVoiceSessionApi,
+    /** 委托桥工厂（P3：null = 不接委托，纯陪聊；真机接线见 ChatPage）。 */
+    private val delegateBridgeFactory: (() -> LiveVoiceDelegateBridge?)? = null,
+    /**
+     * 需要委托桥时的会话归属参数（callId 之前的 open payload：conversation/bot）。
+     * 由 start 时读取——controller 不感知会话模型。
+     */
+    private val delegateContextProvider: (() -> Pair<String, String>)? = null,
 ) {
     /** Live 会话阶段。 */
     enum class Phase { Idle, Connecting, Active, Error }
@@ -43,6 +50,10 @@ class LiveVoiceSessionController(
 
     private var session: LiveVoiceSessionApi? = null
     private var startJob: Job? = null
+    private var delegateBridge: LiveVoiceDelegateBridge? = null
+
+    /** 桥就绪前到达的 Live 事件（append-only，attach 时回放后清空）。 */
+    private val bufferedEvents = ArrayDeque<String>()
 
     /** 会话是否在途（Connecting / Active 都算——stop 与 UI 判定用）。 */
     val inSession: Boolean
@@ -71,6 +82,7 @@ class LiveVoiceSessionController(
                 s.start()
                 if (phase == Phase.Connecting) {
                     phase = Phase.Active
+                    attachDelegateBridge(s)
                 }
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 fail("连接超时，请稍后重试")
@@ -80,10 +92,50 @@ class LiveVoiceSessionController(
         }
     }
 
+    /**
+     * Active 后接委托桥（P3）：Live 事件 → WS voice_delegate 流 → 回填。
+     * 桥不可用（未注入 / WS 未连）不致命——退化为纯陪聊。
+     */
+    private suspend fun attachDelegateBridge(s: LiveVoiceSessionApi) {
+        val factory = delegateBridgeFactory ?: return
+        val bridge = runCatching { factory() }.getOrNull() ?: return
+        val (conversationId, botLabel) = delegateContextProvider?.invoke()
+            ?: ("" to "")
+        runCatching {
+            bridge.start(
+                conversationId = conversationId,
+                botLabel = botLabel,
+                sendToLive = { s.sendEvent(it) },
+            )
+        }.onSuccess {
+            delegateBridge = bridge
+            // 回放桥就绪前缓冲的事件（delegation.request 可能早到毫秒级）。
+            while (bufferedEvents.isNotEmpty()) {
+                bridge.onLiveEvent(bufferedEvents.removeFirst())
+            }
+        }.onFailure {
+            // 委托面故障不杀通话——Live 内仍可纯对话。
+            if (phase == Phase.Active) errorMessage = null
+        }
+    }
+
+    /** Live 事件入口（session.onEvent 直通）；桥未接时缓冲不丢。 */
+    fun onLiveEvent(raw: String) {
+        val bridge = delegateBridge
+        if (bridge != null) {
+            bridge.onLiveEvent(raw)
+        } else if (inSession && bufferedEvents.size < MAX_BUFFERED_EVENTS) {
+            bufferedEvents.addLast(raw)
+        }
+    }
+
     /** 挂断：取消在途拨号 / 释放会话，回 Idle（幂等）。 */
     fun stop() {
         startJob?.cancel()
         startJob = null
+        delegateBridge?.stop()
+        delegateBridge = null
+        bufferedEvents.clear()
         session?.close()
         session = null
         micMuted = false
@@ -109,5 +161,10 @@ class LiveVoiceSessionController(
             phase = Phase.Idle
             errorMessage = null
         }
+    }
+
+    private companion object {
+        /** 事件缓冲上限（桥持续不可用时防泄漏；超限丢最老的）。 */
+        const val MAX_BUFFERED_EVENTS = 32
     }
 }

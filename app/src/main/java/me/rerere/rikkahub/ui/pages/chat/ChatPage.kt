@@ -361,18 +361,38 @@ private fun ChatPageContent(
 
     // 语音气泡回放：整个聊天页共享一个控制器（同一时刻只播一条语音）
     val voicePlayback = remember { VoicePlaybackController(context = context, scope = scope) }
-    // GPT-Live 全双工（voice-live P2）：SDP 经后端代理（key 不出后端），音频 WebRTC 直连。
-    val liveVoiceController = remember {
-        LiveVoiceSessionController(
+    // GPT-Live 全双工（voice-live P2+P3）：SDP 经后端代理（key 不出后端），音频 WebRTC
+    // 直连；工具委托经 /ws voice_delegate 流回 lyfclaw Agent（桥在 Controller 内随通话开合）。
+    val okHttpClient: okhttp3.OkHttpClient = koinInject()
+    val liveVoiceController = remember(okHttpClient) {
+        var controllerRef: LiveVoiceSessionController? = null
+        val wsClient = me.rerere.rikkahub.data.voice.LyfclawWsClient(
+            okHttpClient = okHttpClient,
+            requireContext = {
+                me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(setting.lyfclawBaseUrl) to
+                    (setting.lyfclawToken ?: error("Not logged in to lyfclaw"))
+            },
+        )
+        val controller = LiveVoiceSessionController(
             scope = scope,
             sessionFactory = { onError ->
                 me.rerere.rikkahub.data.voice.LiveVoiceSession(
                     context = context,
                     sdpExchange = { offer -> lyfclawChatService.exchangeLiveSdp(offer) },
                     onError = onError,
+                    // 桥未就绪（Active 前后毫秒差）由 Controller 缓冲，不丢委托。
+                    onEvent = { raw -> controllerRef?.onLiveEvent(raw) },
                 )
             },
+            delegateBridgeFactory = {
+                me.rerere.rikkahub.data.voice.LiveVoiceDelegateBridge(wsClient)
+            },
+            delegateContextProvider = {
+                conversation.id.toString() to setting.lyfclawBotLabel
+            },
         )
+        controllerRef = controller
+        controller
     }
     DisposableEffect(liveVoiceController) {
         onDispose { liveVoiceController.stop() }

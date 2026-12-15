@@ -36,6 +36,9 @@ interface LiveVoiceSessionApi : Closeable {
 
     /** 麦克风静音开关（true = 静音）。 */
     fun setMicMuted(muted: Boolean)
+
+    /** 经 Live 事件通道回发文本（委托结果回填）；通道未开返回 false。 */
+    fun sendEvent(text: String): Boolean
 }
 
 /**
@@ -58,6 +61,8 @@ class LiveVoiceSession(
     context: Context,
     private val sdpExchange: suspend (String) -> String?,
     private val onError: ((String) -> Unit)? = null,
+    /** Live 事件回调（DataChannel `oai-events` 的消息文本；P3 委托桥的数据源）。 */
+    private val onEvent: ((String) -> Unit)? = null,
     private val iceServers: List<PeerConnection.IceServer> = listOf(
         // Live API 的 SDP 已含流媒体候选，标准 STUN 仅为本端候选兜底。
         PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
@@ -73,6 +78,7 @@ class LiveVoiceSession(
     private var peerConnection: PeerConnection? = null
     private var audioSource: AudioSource? = null
     private var micTrack: AudioTrack? = null
+    private var eventsChannel: DataChannel? = null
 
     /** ICE 状态为 connected / completed 时完成——音频链路确立。 */
     private val connected = CompletableDeferred<Unit>()
@@ -150,7 +156,22 @@ class LiveVoiceSession(
                     // 远端音频轨自动绑扬声器（WebRTC 内建音频设备模块），无手动操作。
                 }
                 override fun onRemoveStream(stream: MediaStream?) = Unit
-                override fun onDataChannel(channel: DataChannel?) = Unit
+                override fun onDataChannel(channel: DataChannel?) {
+                    // Live 侧事件通道（服务端协商建立）：文本消息原样上抛，语义解析在委托桥。
+                    if (channel?.label() == EVENTS_CHANNEL_LABEL) {
+                        eventsChannel = channel
+                        channel.registerObserver(object : DataChannel.Observer {
+                            override fun onBufferedAmountChange(previous: Long) = Unit
+                            override fun onStateChange() = Unit
+                            override fun onMessage(buffer: DataChannel.Buffer?) {
+                                buffer?.data ?: return
+                                val bytes = ByteArray(buffer.data.remaining())
+                                buffer.data.get(bytes)
+                                onEvent?.invoke(String(bytes, Charsets.UTF_8))
+                            }
+                        })
+                    }
+                }
                 override fun onRenegotiationNeeded() = Unit
             },
         ) ?: throw IllegalStateException("createPeerConnection failed")
@@ -210,11 +231,22 @@ class LiveVoiceSession(
         micTrack?.setEnabled(!muted)
     }
 
+    /** 经 Live 事件通道回发文本（委托结果回填）；通道未开 / 已关返回 false。 */
+    override fun sendEvent(text: String): Boolean {
+        val channel = eventsChannel ?: return false
+        if (channel.state() != DataChannel.State.OPEN) return false
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        return channel.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(bytes), false))
+    }
+
     /** 释放全部资源；幂等。 */
     override fun close() {
         if (closed) return
         closed = true
         connected.cancel()
+        eventsChannel?.unregisterObserver()
+        eventsChannel?.close()
+        eventsChannel = null
         micTrack?.dispose()
         micTrack = null
         audioSource?.dispose()
@@ -236,6 +268,9 @@ class LiveVoiceSession(
     companion object {
         const val AUDIO_TRACK_ID = "lyfclaw_audio"
         const val STREAM_ID = "lyfclaw_stream"
+
+        /** Live 事件的 DataChannel 标签（OpenAI Realtime 系约定俗成）。 */
+        const val EVENTS_CHANNEL_LABEL = "oai-events"
         const val DEFAULT_CONNECT_TIMEOUT_MS = 30_000L
     }
 }

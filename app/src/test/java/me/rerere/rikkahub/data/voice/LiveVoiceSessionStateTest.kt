@@ -45,12 +45,18 @@ class LiveVoiceSessionStateTest {
     ) : LiveVoiceSessionApi {
         var muted = false
         var closed = false
+        val sent = mutableListOf<String>()
         lateinit var onError: (String) -> Unit
 
         override suspend fun start(timeoutMs: Long) = startBehavior()
 
         override fun setMicMuted(muted: Boolean) {
             this.muted = muted
+        }
+
+        override fun sendEvent(text: String): Boolean {
+            sent.add(text)
+            return true
         }
 
         override fun close() {
