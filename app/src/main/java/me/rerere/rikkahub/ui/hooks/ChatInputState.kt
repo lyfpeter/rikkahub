@@ -49,6 +49,18 @@ class ChatInputState {
         textContent.setTextAndPlaceCursorAtEnd(textContent.text.toString() + content)
     }
 
+    /**
+     * 听写 final 文本追加（对齐 openclaw：只追加、不覆盖、不自动发送）。
+     * 已有内容且末尾非空白时补一个空格。
+     */
+    fun appendDictation(transcript: String) {
+        val text = transcript.trim()
+        if (text.isEmpty()) return
+        val current = textContent.text.toString()
+        val separator = if (current.isEmpty() || current.last().isWhitespace()) "" else " "
+        textContent.setTextAndPlaceCursorAtEnd(current + separator + text)
+    }
+
     fun setContents(contents: List<UIMessagePart>) {
         val lastTextIndex = contents.indexOfLast { it is UIMessagePart.Text }
         val text = if (lastTextIndex >= 0) {

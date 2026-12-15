@@ -77,4 +77,43 @@ class ChatInputStateTest {
 
         assertNull(state.editingReasoning)
     }
+
+    @Test
+    fun `append dictation writes trimmed text into empty input`() {
+        val state = ChatInputState()
+
+        state.appendDictation("  你好世界  ")
+
+        assertEquals("你好世界", state.textContent.text.toString())
+    }
+
+    @Test
+    fun `append dictation separates from existing content with a space`() {
+        val state = ChatInputState()
+        state.textContent.setTextAndPlaceCursorAtEnd("你好")
+
+        state.appendDictation("世界")
+
+        assertEquals("你好 世界", state.textContent.text.toString())
+    }
+
+    @Test
+    fun `append dictation keeps existing trailing whitespace`() {
+        val state = ChatInputState()
+        state.textContent.setTextAndPlaceCursorAtEnd("你好 ")
+
+        state.appendDictation("世界")
+
+        assertEquals("你好 世界", state.textContent.text.toString())
+    }
+
+    @Test
+    fun `append dictation ignores blank transcript`() {
+        val state = ChatInputState()
+        state.textContent.setTextAndPlaceCursorAtEnd("你好")
+
+        state.appendDictation("   ")
+
+        assertEquals("你好", state.textContent.text.toString())
+    }
 }

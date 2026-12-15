@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -363,40 +364,49 @@ private fun ChatPageContent(
     val voicePlayback = remember { VoicePlaybackController(context = context, scope = scope) }
     // GPT-Live 全双工（voice-live P2+P3）：SDP 经后端代理（key 不出后端），音频 WebRTC
     // 直连；工具委托经 /ws voice_delegate 流回 lyfclaw Agent（桥在 Controller 内随通话开合）。
+    // 未登录时不构造控制器：Talk 入口置灰，避免启动通话时 requireContext 抛错。
+    // remember key 只含登录态（不含 token/baseUrl）：token 刷新不应重建控制器挂断通话；
+    // baseUrl/token 经 rememberUpdatedState 在真正拨号时读取最新值。
     val okHttpClient: okhttp3.OkHttpClient = koinInject()
-    val liveVoiceController = remember(okHttpClient) {
-        var controllerRef: LiveVoiceSessionController? = null
-        val wsClient = me.rerere.rikkahub.data.voice.LyfclawWsClient(
-            okHttpClient = okHttpClient,
-            requireContext = {
-                me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(setting.lyfclawBaseUrl) to
-                    (setting.lyfclawToken ?: error("Not logged in to lyfclaw"))
-            },
-        )
-        val controller = LiveVoiceSessionController(
-            scope = scope,
-            sessionFactory = { onError ->
-                me.rerere.rikkahub.data.voice.LiveVoiceSession(
-                    context = context,
-                    sdpExchange = { offer -> lyfclawChatService.exchangeLiveSdp(offer) },
-                    onError = onError,
-                    // 桥未就绪（Active 前后毫秒差）由 Controller 缓冲，不丢委托。
-                    onEvent = { raw -> controllerRef?.onLiveEvent(raw) },
-                    onRemoteLevel = { level -> controllerRef?.onRemoteLevel(level) },
-                )
-            },
-            delegateBridgeFactory = {
-                me.rerere.rikkahub.data.voice.LiveVoiceDelegateBridge(wsClient)
-            },
-            delegateContextProvider = {
-                conversation.id.toString() to setting.lyfclawBotLabel
-            },
-        )
-        controllerRef = controller
-        controller
+    val isLyfclawLoggedIn = setting.isLyfclawLoggedIn
+    val latestSetting by rememberUpdatedState(setting)
+    val liveVoiceController: LiveVoiceSessionController? = remember(okHttpClient, isLyfclawLoggedIn) {
+        if (!isLyfclawLoggedIn) {
+            null
+        } else {
+            var controllerRef: LiveVoiceSessionController? = null
+            val wsClient = me.rerere.rikkahub.data.voice.LyfclawWsClient(
+                okHttpClient = okHttpClient,
+                requireContext = {
+                    me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(latestSetting.lyfclawBaseUrl) to
+                        (latestSetting.lyfclawToken ?: error("Not logged in to lyfclaw"))
+                },
+            )
+            val controller = LiveVoiceSessionController(
+                scope = scope,
+                sessionFactory = { onError ->
+                    me.rerere.rikkahub.data.voice.LiveVoiceSession(
+                        context = context,
+                        sdpExchange = { offer -> lyfclawChatService.exchangeLiveSdp(offer) },
+                        onError = onError,
+                        // 桥未就绪（Active 前后毫秒差）由 Controller 缓冲，不丢委托。
+                        onEvent = { raw -> controllerRef?.onLiveEvent(raw) },
+                        onRemoteLevel = { level -> controllerRef?.onRemoteLevel(level) },
+                    )
+                },
+                delegateBridgeFactory = {
+                    me.rerere.rikkahub.data.voice.LiveVoiceDelegateBridge(wsClient)
+                },
+                delegateContextProvider = {
+                    conversation.id.toString() to latestSetting.lyfclawBotLabel
+                },
+            )
+            controllerRef = controller
+            controller
+        }
     }
     DisposableEffect(liveVoiceController) {
-        onDispose { liveVoiceController.stop() }
+        onDispose { liveVoiceController?.stop() }
     }
     // TTS 播报开始时暂停气泡回放（互斥，2026-12-15）：播报是串行队列且
     // 会随新轮次打断；气泡是用户主动行为优先级更高——播报让路，播完可再点继续。

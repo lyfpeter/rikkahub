@@ -13,7 +13,6 @@ import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +53,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,11 +67,15 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -87,6 +91,8 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowUp02
+import me.rerere.hugeicons.stroke.Call02
+import me.rerere.hugeicons.stroke.CallEnd01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.CellularNetworkOffline
 import me.rerere.hugeicons.stroke.Fullscreen
@@ -95,8 +101,11 @@ import me.rerere.hugeicons.stroke.Voice
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.Settings
-import me.rerere.rikkahub.data.datastore.VoiceMode
 import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
+import me.rerere.rikkahub.data.voice.AndroidChatDictationRecognizer
+import me.rerere.rikkahub.data.voice.ChatDictationController
+import me.rerere.rikkahub.data.voice.ChatDictationFailure
+import me.rerere.rikkahub.data.voice.ChatDictationState
 import me.rerere.rikkahub.data.voice.LiveVoiceSessionController
 import me.rerere.rikkahub.data.voice.LiveVoiceStatusRow
 import me.rerere.rikkahub.data.files.FilesManager
@@ -152,6 +161,26 @@ fun ChatInput(
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+
+    // 本地听写（对齐 openclaw）：partial 只展示，final 追加进输入框
+    val dictation = remember {
+        ChatDictationController(
+            recognizer = AndroidChatDictationRecognizer(context),
+            onFinalTranscript = { state.appendDictation(it) },
+        )
+    }
+    val dictationState by dictation.state.collectAsState()
+    DisposableEffect(dictation) {
+        onDispose { dictation.destroy() }
+    }
+    LaunchedEffect(dictation) {
+        dictation.failures.collect { failure ->
+            toaster.show(message = context.getString(failure.messageRes()), type = ToastType.Error)
+        }
+    }
+    var voiceMenuExpanded by remember { mutableStateOf(false) }
+    var pendingVoiceAction by remember { mutableStateOf<PendingVoiceAction?>(null) }
 
     val themeShape = MaterialTheme.shapes.largeIncreased
     val containerShape = RoundedCornerShape(
@@ -162,12 +191,14 @@ fun ChatInput(
     )
 
     fun sendMessage() {
+        if (dictationState.isActive) dictation.cancel()
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
         if (loading && state.isEmpty()) onCancelClick() else onSendClick()
     }
 
     fun sendMessageWithoutAnswer() {
+        if (dictationState.isActive) dictation.cancel()
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
         if (loading && state.isEmpty()) onCancelClick() else onLongSendClick()
@@ -189,14 +220,15 @@ fun ChatInput(
     val asrPermission = rememberPermissionState(PermissionRecordAudio)
     PermissionManager(permissionState = asrPermission)
     var voiceInputMode by remember { mutableStateOf(false) }
-    // Live 全双工（voice-live P2）：麦克风点击行为按模式分流。已在通话中时点击 = 挂断。
-    val liveMode = settings.lyfclawVoiceMode == VoiceMode.LIVE
-    val liveController = if (liveMode) liveVoiceController else null
+    // Live 全双工（voice-live P2）：Talk 常驻主按钮，不再由设置里的语音模式门控
+    val liveController = liveVoiceController
+    val talkActive = liveController?.phase == LiveVoiceSessionController.Phase.Connecting ||
+        liveController?.phase == LiveVoiceSessionController.Phase.Active
     // 组件销毁时确保录音条释放麦克风
     DisposableEffect(voiceRecorder) {
         onDispose { voiceRecorder.dispose() }
     }
-    // 进入语音模式即自动开录（权限已授予时）；未授予则等用户授权后点录音条
+    // 进入语音消息模式即自动开录（权限已授予时）；未授予则等用户授权后点录音条
     LaunchedEffect(voiceInputMode, asrPermission.allRequiredPermissionsGranted) {
         if (voiceInputMode &&
             asrPermission.allRequiredPermissionsGranted &&
@@ -211,23 +243,65 @@ fun ChatInput(
         }
     }
 
-    // PTT 长按对讲（2026-12-07 三轮对比 P3）：长按麦克风 = 按住录音；松手结束录音并
-    // 转写，转写完成自动发送（onVoiceMessageSend）。与「点击切语音模式」并存：
-    // 点 = 进录音条（可改文本/重试），长按 = 对讲直发。
-    var pttActive by remember { mutableStateOf(false) }
-    LaunchedEffect(voiceRecorder.phase, pttActive) {
-        if (pttActive && voiceRecorder.phase == VoiceRecorderPhase.Recorded) {
-            // 松手后转写完成：自动发送（复制顺序与录音条发送一致——先回调再 reset）
-            val text = voiceRecorder.transcript.trim()
-            val recording = voiceRecorder.recording
-            if (text.isNotEmpty() && recording != null) {
-                pttActive = false
-                onVoiceMessageSend(VoiceMessageSendRequest(recording = recording, transcript = text))
-                voiceRecorder.reset()
-            } else {
-                // 空转写：错误已由 errorMessage 的 LaunchedEffect toast，退出 PTT
-                pttActive = false
-            }
+    fun startDictationNow() {
+        if (talkActive) return
+        // 语音消息模式点「听写」：丢弃当前录音并退出录音条
+        if (voiceInputMode) {
+            voiceRecorder.delete()
+            voiceInputMode = false
+        }
+        dictation.start()
+    }
+
+    fun startVoiceNoteNow() {
+        dictation.cancel()
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        voiceInputMode = true
+    }
+
+    fun startTalkNow() {
+        val live = liveController ?: return
+        if (live.inSession) {
+            live.stop()
+            return
+        }
+        if (live.phase == LiveVoiceSessionController.Phase.Error) {
+            live.dismissError()
+            return
+        }
+        dictation.cancel()
+        if (voiceInputMode) {
+            voiceRecorder.delete()
+            voiceInputMode = false
+        }
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        live.start()
+    }
+
+    fun performVoiceAction(action: PendingVoiceAction) {
+        pendingVoiceAction = null
+        when (action) {
+            PendingVoiceAction.Dictation -> startDictationNow()
+            PendingVoiceAction.VoiceNote -> startVoiceNoteNow()
+            PendingVoiceAction.Talk -> startTalkNow()
+        }
+    }
+
+    fun requestVoiceAction(action: PendingVoiceAction) {
+        if (asrPermission.allRequiredPermissionsGranted) {
+            performVoiceAction(action)
+        } else {
+            pendingVoiceAction = action
+            asrPermission.requestPermissions()
+        }
+    }
+
+    // 授权弹窗返回后执行挂起的语音动作
+    LaunchedEffect(asrPermission.allRequiredPermissionsGranted) {
+        if (asrPermission.allRequiredPermissionsGranted) {
+            pendingVoiceAction?.let { performVoiceAction(it) }
         }
     }
 
@@ -350,6 +424,12 @@ fun ChatInput(
                             },
                         )
                     } else {
+                        if (dictationState.isActive) {
+                            DictationStatusRow(
+                                state = dictationState,
+                                onStop = { dictation.stopAndFinalize() },
+                            )
+                        }
                         TextInputRow(
                             state = state,
                             assistant = assistant,
@@ -380,87 +460,129 @@ fun ChatInput(
                             )
                         }
 
-                        // PTT 长按对讲：按住=录音，松手=转写直发；点击保持「切语音模式」语义。
-                        // pointerInput：onLongPress 起录，onPress 的 awaitRelease 停录。
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .pointerInput(voiceInputMode, liveController != null) {
-                                    detectTapGestures(
-                                        onTap = {
-                                            val live = liveController
-                                            if (live != null) {
-                                                // Live 全双工：点击 = 拨起 / 挂断，不进阶梯式录音条
-                                                if (live.inSession) {
-                                                    live.stop()
-                                                } else if (live.phase == LiveVoiceSessionController.Phase.Error) {
-                                                    live.dismissError()
-                                                } else if (asrPermission.allRequiredPermissionsGranted) {
-                                                    live.start()
-                                                } else {
-                                                    asrPermission.requestPermissions()
-                                                }
-                                                return@detectTapGestures
-                                            }
+                        // 麦克风（对齐 openclaw）：点击听写/停止，长按语音选项菜单；
+                        // 通话中隐藏（挂断由状态行/主按钮负责）。
+                        if (!talkActive) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .combinedClickable(
+                                        onClick = {
                                             if (voiceInputMode) {
-                                                // 退出语音模式：丢弃未发送的录音
+                                                // 退出语音消息模式：丢弃未发送的录音
                                                 voiceRecorder.delete()
-                                            }
-                                            voiceInputMode = !voiceInputMode
-                                            if (voiceInputMode && !asrPermission.allRequiredPermissionsGranted) {
-                                                asrPermission.requestPermissions()
+                                                voiceInputMode = false
+                                            } else if (dictationState.isActive) {
+                                                dictation.stopAndFinalize()
+                                            } else {
+                                                requestVoiceAction(PendingVoiceAction.Dictation)
                                             }
                                         },
-                                        onLongPress = {
-                                            if (liveController != null) return@detectTapGestures
-                                            if (!asrPermission.allRequiredPermissionsGranted) {
-                                                asrPermission.requestPermissions()
-                                                return@detectTapGestures
-                                            }
-                                            if (voiceInputMode) return@detectTapGestures
-                                            pttActive = true
-                                            voiceRecorder.start()
+                                        onLongClick = {
+                                            if (!dictationState.isActive) voiceMenuExpanded = true
                                         },
-                                        onPress = { tryAwaitRelease(); if (pttActive) voiceRecorder.stop() },
-                                    )
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val livePhase = liveController?.phase
-                            Icon(
-                                imageVector = when {
-                                    liveController != null && (livePhase == LiveVoiceSessionController.Phase.Connecting ||
-                                        livePhase == LiveVoiceSessionController.Phase.Active) -> HugeIcons.Cancel01
-                                    voiceInputMode || pttActive -> HugeIcons.Keyboard
-                                    else -> HugeIcons.Voice
-                                },
-                                contentDescription = stringResource(R.string.asr_button_content_description),
-                                tint = when {
-                                    liveController != null && livePhase == LiveVoiceSessionController.Phase.Active ->
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (voiceInputMode) HugeIcons.Keyboard else HugeIcons.Voice,
+                                    contentDescription = stringResource(
+                                        when {
+                                            voiceInputMode || dictationState.isActive ->
+                                                R.string.composer_dictation_stop
+
+                                            else -> R.string.composer_dictation_start
+                                        }
+                                    ),
+                                    tint = if (voiceInputMode || dictationState.isActive) {
                                         MaterialTheme.colorScheme.primary
-                                    liveController != null && livePhase == LiveVoiceSessionController.Phase.Connecting ->
-                                        MaterialTheme.colorScheme.tertiary
-                                    voiceInputMode || pttActive -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                                VoiceOptionsMenu(
+                                    expanded = voiceMenuExpanded,
+                                    onDismissRequest = { voiceMenuExpanded = false },
+                                    dictationEnabled = !talkActive && !dictationState.isActive,
+                                    voiceNoteEnabled = !talkActive && !dictationState.isActive && !voiceInputMode,
+                                    talkEnabled = liveController != null && !talkActive &&
+                                        !dictationState.isActive && !voiceInputMode,
+                                    onDictation = { requestVoiceAction(PendingVoiceAction.Dictation) },
+                                    onVoiceNote = { requestVoiceAction(PendingVoiceAction.VoiceNote) },
+                                    onTalk = { requestVoiceAction(PendingVoiceAction.Talk) },
+                                )
+                            }
                         }
 
                         if (loading) {
                             KeepScreenOn()
                         }
 
+                        val primaryAction = resolveChatComposerPrimaryAction(
+                            talkActive = talkActive,
+                            runActive = loading,
+                            hasContent = !state.isEmpty(),
+                            voiceNoteActive = voiceInputMode,
+                        )
                         AnimatedVisibility(
-                            visible = !voiceInputMode,
+                            visible = primaryAction != ChatComposerPrimaryAction.None,
                             enter = fadeIn() + scaleIn(),
                             exit = fadeOut() + scaleOut(),
                         ) {
-                            SendButton(
-                                loading = loading,
-                                empty = state.isEmpty(),
-                                onClick = { sendMessage() },
-                                onLongClick = { sendMessageWithoutAnswer() },
-                            )
+                            when (primaryAction) {
+                                ChatComposerPrimaryAction.Talk -> PrimaryRoundButton(
+                                    icon = HugeIcons.Call02,
+                                    contentDescription = stringResource(R.string.composer_primary_talk),
+                                    testTag = "chat_primary_talk",
+                                    containerColor = if (liveController != null) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    contentColor = if (liveController != null) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    },
+                                    onClick = {
+                                        if (liveController == null) {
+                                            toaster.show(
+                                                message = context.getString(R.string.composer_voice_talk_unavailable),
+                                                type = ToastType.Error,
+                                            )
+                                        } else {
+                                            requestVoiceAction(PendingVoiceAction.Talk)
+                                        }
+                                    },
+                                )
+
+                                ChatComposerPrimaryAction.Stop -> if (talkActive) {
+                                    PrimaryRoundButton(
+                                        icon = HugeIcons.CallEnd01,
+                                        contentDescription = stringResource(R.string.composer_primary_end_talk),
+                                        testTag = "chat_primary_end_talk",
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                        onClick = { liveController.stop() },
+                                    )
+                                } else {
+                                    SendButton(
+                                        loading = true,
+                                        empty = true,
+                                        onClick = { sendMessage() },
+                                        onLongClick = { sendMessageWithoutAnswer() },
+                                    )
+                                }
+
+                                ChatComposerPrimaryAction.Send -> SendButton(
+                                    loading = loading,
+                                    empty = false,
+                                    onClick = { sendMessage() },
+                                    onLongClick = { sendMessageWithoutAnswer() },
+                                )
+
+                                ChatComposerPrimaryAction.None -> Unit
+                            }
                         }
                     }
                 }
@@ -514,6 +636,100 @@ private fun SendButton(
             modifier = Modifier.size(18.dp)
         )
     }
+}
+
+@Composable
+private fun DictationStatusRow(
+    state: ChatDictationState,
+    onStop: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = HugeIcons.Voice,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            val text = when {
+                state.phase == ChatDictationState.Phase.Transcribing ->
+                    stringResource(R.string.composer_dictation_transcribing)
+
+                state.partialText.isNotBlank() -> state.partialText
+                else -> stringResource(R.string.composer_dictation_listening)
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            if (state.phase == ChatDictationState.Phase.Listening) {
+                TextButton(onClick = onStop) {
+                    Text(stringResource(R.string.composer_dictation_stop))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrimaryRoundButton(
+    icon: ImageVector,
+    contentDescription: String,
+    testTag: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(30.dp)
+            .testTag(testTag)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = CircleShape,
+            color = containerColor,
+            content = {},
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = contentColor,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+private enum class PendingVoiceAction { Dictation, VoiceNote, Talk }
+
+private fun ChatDictationFailure.messageRes(): Int = when (this) {
+    ChatDictationFailure.PermissionDenied -> R.string.composer_dictation_error_permission
+    ChatDictationFailure.NoRecognizer,
+    ChatDictationFailure.Unsupported -> R.string.composer_dictation_error_unavailable
+
+    ChatDictationFailure.Busy -> R.string.composer_dictation_error_busy
+    ChatDictationFailure.Audio -> R.string.composer_dictation_error_audio
+    ChatDictationFailure.Network,
+    ChatDictationFailure.Server -> R.string.composer_dictation_error_network
+
+    ChatDictationFailure.NoMatch -> R.string.composer_dictation_error_no_match
+    ChatDictationFailure.Unknown -> R.string.composer_dictation_error_unknown
 }
 
 @Composable

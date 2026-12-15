@@ -44,6 +44,10 @@
       <action android:name="android.intent.action.MAIN" />
       <category android:name="android.intent.category.HOME" />
     </intent>
+    <!-- 输入框本地听写：Android 11+ 包可见性下需声明识别服务才能枚举/创建 -->
+    <intent>
+      <action android:name="android.speech.RecognitionService" />
+    </intent>
   </queries>
 
   <application
