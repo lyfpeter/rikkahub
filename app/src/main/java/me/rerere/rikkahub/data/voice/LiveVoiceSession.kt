@@ -167,7 +167,11 @@ class LiveVoiceSession(
                                 buffer?.data ?: return
                                 val bytes = ByteArray(buffer.data.remaining())
                                 buffer.data.get(bytes)
-                                onEvent?.invoke(String(bytes, Charsets.UTF_8))
+                                val text = String(bytes, Charsets.UTF_8)
+                                // P0 spike 采集面：原始事件进 logcat（tag 过滤即得
+                                // delegation schema 第一手样本，协议定稿依据）。
+                                android.util.Log.d(TAG, "$EVENTS_CHANNEL_LABEL: $text")
+                                onEvent?.invoke(text)
                             }
                         })
                     }
@@ -266,6 +270,9 @@ class LiveVoiceSession(
     }
 
     companion object {
+        /** logcat tag（P0 spike 事件采集：`adb logcat -s LiveVoiceSession`）。 */
+        const val TAG = "LiveVoiceSession"
+
         const val AUDIO_TRACK_ID = "lyfclaw_audio"
         const val STREAM_ID = "lyfclaw_stream"
 
