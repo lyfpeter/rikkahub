@@ -170,9 +170,9 @@ fun AssistantPage(
     editingBot?.let { bot ->
         BotEditSheet(
             title = stringResource(R.string.assistant_page_bot_edit_title),
-            initialDisplayName = bot.displayName,
+            initialDisplayName = bot.displayName ?: "",
             initialSystemPrompt = "",
-            initialRuntime = bot.runtime.ifBlank { "auto" },
+            initialRuntime = (bot.runtime ?: "").ifBlank { "auto" },
             availableRuntimes = runtimes,
             isCreate = false,
             onDismiss = { editingBot = null },
@@ -213,7 +213,7 @@ private fun BotItem(
             onClick = onClick,
             headlineContent = {
                 Text(
-                    bot.displayName.ifBlank { bot.label },
+                    (bot.displayName ?: "").ifBlank { bot.label },
                     style = if (isSelected) MaterialTheme.typography.titleSmallEmphasized
                     else MaterialTheme.typography.titleSmall,
                 )
@@ -299,7 +299,7 @@ private fun BotEditSheet(
                 onOptionSelected = { runtime = it.id },
                 readOnly = true,
                 label = { Text(stringResource(R.string.assistant_page_bot_runtime)) },
-                optionToString = { it.label },
+                optionToString = { it.label ?: "" },
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -397,7 +397,7 @@ internal fun GroupCreateSheet(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Checkbox(checked = isSelected, onCheckedChange = null)
-                        Text(bot.displayName.ifBlank { bot.label })
+                        Text((bot.displayName ?: "").ifBlank { bot.label })
                     }
                 }
             }

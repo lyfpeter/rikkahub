@@ -153,7 +153,7 @@ class AssistantVM(
             runCatching {
                 val assistantId = settingsStore.settingsFlow.value.assistantId
                 val nameByLabel = _bots.value.associate {
-                    it.label to it.displayName.ifBlank { it.label }
+                    it.label to (it.displayName ?: "").ifBlank { it.label }
                 }
                 val conversation = Conversation.ofId(
                     id = Uuid.random(),

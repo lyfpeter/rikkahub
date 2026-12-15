@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.remote.LyfclawAuthClient
 import me.rerere.rikkahub.service.LyfclawChatService
+import me.rerere.rikkahub.service.LyfclawDeviceSession
 import org.koin.compose.koinInject
 import java.time.Instant
 import java.time.ZoneId
@@ -59,10 +60,10 @@ fun LyfclawAccountPage(
     var success by remember { mutableStateOf(false) }
 
     // 设备管理（2026-12-07 Top3）：多端活跃提示 + 设备互踢
-    val devicesState = produceState<List<LyfclawChatService.LyfclawDeviceSession>?>(initialValue = null) {
+    val devicesState = produceState<List<LyfclawDeviceSession>?>(initialValue = null) {
         value = runCatching { lyfclawChatService.listDeviceSessions() }.getOrNull()
     }
-    var devices by remember { mutableStateOf<List<LyfclawChatService.LyfclawDeviceSession>?>(null) }
+    var devices by remember { mutableStateOf<List<LyfclawDeviceSession>?>(null) }
     // produceState 拉回后同步给可变本地态（互踢后本地移除）
     devices = devicesState.value ?: devices
     var kickingSid by remember { mutableStateOf<String?>(null) }
@@ -212,19 +213,21 @@ fun LyfclawAccountPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            val clientType = device.clientType ?: ""
+                            val userAgent = device.userAgent ?: ""
                             Text(
-                                if (device.current) "本设备（${device.clientType.ifBlank { "unknown" }}）"
-                                else device.clientType.ifBlank { device.userAgent.ifBlank { "其它设备" } },
+                                if (device.current == true) "本设备（${clientType.ifBlank { "unknown" }}）"
+                                else clientType.ifBlank { userAgent.ifBlank { "其它设备" } },
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                "最近活跃 ${fmtTime(device.lastSeenAt)}" +
-                                    (device.lastIp.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                                "最近活跃 ${fmtTime(device.lastSeenAt ?: 0.0)}" +
+                                    ((device.lastIp ?: "").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (!device.current) {
+                        if (device.current != true) {
                             OutlinedButton(
                                 onClick = {
                                     if (kickingSid != null) return@OutlinedButton

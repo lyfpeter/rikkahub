@@ -153,7 +153,7 @@ private fun ChatsTab(vm: HomeVM, onSelectChat: (Screen.Chat) -> Unit) {
 
     // bot.label → displayName（群标题用）
     val botNameByLabel = remember(bots) {
-        bots.associate { it.label to it.displayName.ifBlank { it.label } }
+        bots.associate { it.label to (it.displayName ?: "").ifBlank { it.label } }
     }
     // bot.label → 固定单聊窗口 id（SharedPreferences，首次访问生成并记住）
     val windowIdByLabel = remember(bots) {
@@ -214,7 +214,7 @@ private fun ChatsTab(vm: HomeVM, onSelectChat: (Screen.Chat) -> Unit) {
                         val windowId = windowIdByLabel.getValue(bot.label)
                         val preview = previews[Uuid.parse(windowId)]
                         ConversationRow(
-                            title = bot.displayName.ifBlank { bot.label },
+                            title = (bot.displayName ?: "").ifBlank { bot.label },
                             subtitle = preview?.text,
                             timeText = preview?.timeMillis?.let { formatChatTime(it) },
                             selected = bot.label == currentBotLabel && groups.none {
@@ -459,7 +459,7 @@ private fun ContactsTab(vm: HomeVM) {
     val toaster = LocalToaster.current
     var showCreateGroupSheet by remember { mutableStateOf(false) }
     val botNameByLabel = remember(bots) {
-        bots.associate { it.label to it.displayName.ifBlank { it.label } }
+        bots.associate { it.label to (it.displayName ?: "").ifBlank { it.label } }
     }
 
     fun openBotConversation(bot: LyfclawBot) {
@@ -495,7 +495,7 @@ private fun ContactsTab(vm: HomeVM) {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(bots, key = { it.label }) { bot ->
                     ConversationRow(
-                        title = bot.displayName.ifBlank { bot.label },
+                        title = (bot.displayName ?: "").ifBlank { bot.label },
                         selected = bot.label == settings.lyfclawBotLabel,
                         onClick = { openBotConversation(bot) },
                     )

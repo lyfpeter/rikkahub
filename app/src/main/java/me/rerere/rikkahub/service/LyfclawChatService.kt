@@ -64,67 +64,22 @@ data class LyfclawGroupChatRequest(
     val idempotency_key: String? = null,
 )
 
-@Serializable
-data class LyfclawBot(
-    val label: String,
-    @SerialName("display_name") val displayName: String = "",
-    val runtime: String = "",
-    /** 运行时 bot_id（会话键 / 订阅键里那个）；配置里 direct bot 常无 bot_id，后端解析后回填。 */
-    @SerialName("bot_id") val botId: String = "",
-)
-
-@Serializable
-data class LyfclawBotsResponse(
-    val bots: List<LyfclawBot> = emptyList(),
-)
-
-/** 服务端一条会话的摘要（`GET /api/tenant/sessions` 列表项）。 */
-@Serializable
-data class LyfclawSessionSummary(
-    val id: String,
-    @SerialName("conversation_id") val conversationId: String = "",
-    @SerialName("bot_id") val botId: String = "",
-    @SerialName("bot_label") val botLabel: String = "",
-    val title: String = "",
-    @SerialName("message_count") val messageCount: Int = 0,
-    @SerialName("turn_count") val turnCount: Int = 0,
-    @SerialName("updated_at") val updatedAt: Double = 0.0,
-    @SerialName("principal_id") val principalId: String = "",
-)
-
-@Serializable
-data class LyfclawSessionsResponse(
-    val sessions: List<LyfclawSessionSummary> = emptyList(),
-    val total: Int = 0,
-)
-
-/** 服务端会话分支（`GET /api/tenant/sessions/{id}/branches` 列表项，客户端分支 UI）。 */
-@Serializable
-data class LyfclawBranch(
-    @SerialName("branch_id") val branchId: String,
-    @SerialName("parent_branch_id") val parentBranchId: String = "",
-    @SerialName("leaf_msg_id") val leafMsgId: Int = 0,
-    @SerialName("created_at") val createdAt: Double = 0.0,
-    val active: Boolean = false,
-)
-
-@Serializable
-data class LyfclawBranchesResponse(
-    val ok: Boolean = false,
-    val branches: List<LyfclawBranch> = emptyList(),
-)
-
-/** 用户可选的一个 agent 运行时（后端白名单项）。id = AGENT_RUNTIME 取值。 */
-@Serializable
-data class LyfclawRuntime(
-    val id: String,
-    val label: String = "",
-)
-
-@Serializable
-data class LyfclawRuntimesResponse(
-    val runtimes: List<LyfclawRuntime> = emptyList(),
-)
+// ── 契约 model 类型别名（2026-12-15 切换 openapi-generator 生成物）──
+// 手写 data class 已删：LyfclawBot → 生成 DirectBotInfo 等一对一别名，
+// 调用方（ChatService/UI/测试）import 路径与类名保持不变。
+// 生成 model 字段可空（spec 剥 default）且 enabled 为 Int（契约固化 SQLite 0/1）——
+// 访问点用 `?:`/扩展属性适配。
+typealias LyfclawBot = me.rerere.rikkahub.data.lyfclawcontracts.models.DirectBotInfo
+typealias LyfclawBotsResponse = me.rerere.rikkahub.data.lyfclawcontracts.models.DirectBotsResponse
+typealias LyfclawSessionSummary = me.rerere.rikkahub.data.lyfclawcontracts.models.SessionSummary
+typealias LyfclawSessionsResponse = me.rerere.rikkahub.data.lyfclawcontracts.models.SessionsListResponse
+typealias LyfclawBranch = me.rerere.rikkahub.data.lyfclawcontracts.models.SessionBranchRow
+typealias LyfclawBranchesResponse = me.rerere.rikkahub.data.lyfclawcontracts.models.SessionBranchesResponse
+typealias LyfclawRuntime = me.rerere.rikkahub.data.lyfclawcontracts.models.RuntimeOption
+typealias LyfclawRuntimesResponse = me.rerere.rikkahub.data.lyfclawcontracts.models.RuntimesResponse
+typealias LyfclawScheduleTask = me.rerere.rikkahub.data.lyfclawcontracts.models.ScheduleTaskRow
+typealias LyfclawScheduleRun = me.rerere.rikkahub.data.lyfclawcontracts.models.ScheduleRunRow
+typealias LyfclawDeviceSession = me.rerere.rikkahub.data.lyfclawcontracts.models.DeviceSessionRow
 
 /**
  * 对接 lyfclaw 后端的核心对话服务。
@@ -268,7 +223,7 @@ class LyfclawChatService(
             url("$baseUrl/api/tenant/chat/direct/bots")
             get()
             header("Authorization", "Bearer $token")
-        }) { json.decodeFromString(LyfclawBotsResponse.serializer(), it).bots }
+        }) { json.decodeFromString(LyfclawBotsResponse.serializer(), it).bots.orEmpty() }
     }
 
     /**
@@ -284,7 +239,7 @@ class LyfclawChatService(
             url("$baseUrl/api/tenant/sessions?limit=$limit&bot_id=$encodedBot")
             get()
             header("Authorization", "Bearer $token")
-        }) { json.decodeFromString(LyfclawSessionsResponse.serializer(), it).sessions }
+        }) { json.decodeFromString(LyfclawSessionsResponse.serializer(), it).sessions.orEmpty() }
     }
 
     /**
@@ -300,7 +255,7 @@ class LyfclawChatService(
             url("$baseUrl/api/tenant/sessions/$encoded/branches")
             get()
             header("Authorization", "Bearer $token")
-        }) { json.decodeFromString(LyfclawBranchesResponse.serializer(), it).branches }
+        }) { json.decodeFromString(LyfclawBranchesResponse.serializer(), it).branches.orEmpty() }
     }
 
     /**
@@ -525,40 +480,6 @@ class LyfclawChatService(
         }
     }
 
-    /** 定时任务行（`GET /api/tenant/schedule/list`，归属过滤在后端）。
-     *
-     * `enabled` 服务端是 SQLite INTEGER（0/1），**不是 JSON boolean**。按 `Boolean` 严格解码
-     * 会抛异常，而 [listScheduleTasks] 的 `runCatching.getOrNull()` 会把整行静默丢掉 →
-     * 列表恒空（web 端 JS 把 1 当真值，故只有安卓端复现）。这里用 [JsonPrimitive] 容错读取，
-     * 对外仍暴露 `enabled: Boolean`，两种形状都接受。
-     */
-    @Serializable
-    data class LyfclawScheduleTask(
-        val id: String,
-        val name: String = "",
-        val expr: String = "",
-        val message: String = "",
-        @SerialName("bot_label") val botLabel: String = "",
-        @SerialName("enabled") private val enabledRaw: JsonPrimitive? = null,
-        @SerialName("next_run") val nextRun: Double = 0.0,
-        @SerialName("run_at") val runAt: String = "",
-        @SerialName("task_type") val taskType: String = "cron",
-    ) {
-        val enabled: Boolean
-            get() = enabledRaw?.booleanOrNull ?: ((enabledRaw?.intOrNull ?: 1) != 0)
-    }
-
-    /** 定时任务运行记录行（`GET /api/tenant/schedule/runs`）。 */
-    @Serializable
-    data class LyfclawScheduleRun(
-        @SerialName("run_id") val runId: String,
-        @SerialName("task_id") val taskId: String = "",
-        @SerialName("started_at") val startedAt: Double = 0.0,
-        @SerialName("finished_at") val finishedAt: Double = 0.0,
-        val status: String = "",
-        val result: String = "",
-    )
-
     /**
      * 列己属定时任务（`GET /api/tenant/schedule/list`，服务端按归属过滤，返回协议含
      * 额外投递目标字段——用 ignoreUnknownKeys 忽略）。
@@ -756,20 +677,6 @@ class LyfclawChatService(
         }) { json.parseToJsonElement(it).jsonObject["content"]?.jsonPrimitive?.contentOrNull.orEmpty() }
     }
 
-    /** 服务端一个活跃登录会话（设备管理页数据源）。 */
-    @Serializable
-    data class LyfclawDeviceSession(
-        val sid: String,
-        @SerialName("device_id") val deviceId: String = "",
-        @SerialName("client_type") val clientType: String = "",
-        @SerialName("client_version") val clientVersion: String = "",
-        @SerialName("user_agent") val userAgent: String = "",
-        @SerialName("last_ip") val lastIp: String = "",
-        @SerialName("created_at") val createdAt: Double = 0.0,
-        @SerialName("last_seen_at") val lastSeenAt: Double = 0.0,
-        val current: Boolean = false,
-    )
-
     /**
      * 活跃登录会话列表（`GET /api/tenant/devices`，多端活跃提示 / 设备互踢数据源）。
      * `current=true` 是本设备会话；其余即「还有哪些设备登着」。
@@ -803,7 +710,7 @@ class LyfclawChatService(
             url("$baseUrl/api/tenant/bots/runtimes")
             get()
             header("Authorization", "Bearer $token")
-        }) { json.decodeFromString(LyfclawRuntimesResponse.serializer(), it).runtimes }
+        }) { json.decodeFromString(LyfclawRuntimesResponse.serializer(), it).runtimes.orEmpty() }
     }
 
     /**

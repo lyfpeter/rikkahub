@@ -45,8 +45,8 @@ import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Edit02
 import me.rerere.hugeicons.stroke.History
 import me.rerere.rikkahub.service.LyfclawChatService
-import me.rerere.rikkahub.service.LyfclawChatService.LyfclawScheduleRun
-import me.rerere.rikkahub.service.LyfclawChatService.LyfclawScheduleTask
+import me.rerere.rikkahub.service.LyfclawScheduleRun
+import me.rerere.rikkahub.service.LyfclawScheduleTask
 import org.koin.compose.koinInject
 import java.time.Instant
 import java.time.ZoneId
@@ -132,12 +132,12 @@ fun LyfclawSchedulePage(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                task.name.ifBlank { task.id },
+                                (task.name ?: "").ifBlank { task.id },
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                "${task.expr.ifBlank { task.runAt }} · ${task.botLabel}" +
-                                    (if (task.message.isBlank()) "" else " · ${task.message.take(24)}"),
+                                "${(task.expr ?: "").ifBlank { task.runAt ?: "" }} · ${task.botLabel ?: ""}" +
+                                    (if ((task.message ?: "").isBlank()) "" else " · ${(task.message ?: "").take(24)}"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -165,7 +165,7 @@ fun LyfclawSchedulePage(
                             )
                         }
                         Switch(
-                            checked = task.enabled,
+                            checked = (task.enabled ?: 1) != 0,
                             enabled = toggling == null,
                             onCheckedChange = { want ->
                                 toggling = task.id
@@ -214,7 +214,7 @@ fun LyfclawSchedulePage(
 
     if (renameFor != null) {
         ScheduleRenameDialog(
-            initial = renameFor!!.name.ifBlank { renameFor!!.id },
+            initial = (renameFor!!.name ?: "").ifBlank { renameFor!!.id },
             busy = busy,
             onDismiss = { renameFor = null },
             onSubmit = { newName ->
@@ -239,7 +239,7 @@ fun LyfclawSchedulePage(
         AlertDialog(
             onDismissRequest = { deleteFor = null },
             title = { Text("删除定时任务") },
-            text = { Text("删除「${task.name.ifBlank { task.id }}」？不可恢复。") },
+            text = { Text("删除「${(task.name ?: "").ifBlank { task.id }}」？不可恢复。") },
             confirmButton = {
                 TextButton(
                     enabled = !busy,
@@ -365,7 +365,7 @@ private fun ScheduleRunsSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                "运行记录 · ${task.name.ifBlank { task.id }}",
+                "运行记录 · ${(task.name ?: "").ifBlank { task.id }}",
                 style = MaterialTheme.typography.titleMedium,
             )
             when {
@@ -389,12 +389,12 @@ private fun ScheduleRunsSheet(
                             )
                             Spacer(Modifier.weight(1f))
                             Text(
-                                fmtT(fmt, run.startedAt),
+                                fmtT(fmt, run.startedAt ?: 0.0),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        run.result.takeIf { it.isNotBlank() }?.let {
+                        (run.result ?: "").takeIf { it.isNotBlank() }?.let {
                             Text(
                                 it.take(120),
                                 style = MaterialTheme.typography.bodySmall,

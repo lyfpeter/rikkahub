@@ -345,7 +345,7 @@ private fun ChatPageContent(
         } else {
             runCatching { lyfclawChatService.fetchBots() }.getOrDefault(emptyList())
                 .filter { it.label in groupMemberLabels }
-                .map { it.label to it.displayName.ifBlank { it.label } }
+                .map { it.label to (it.displayName ?: "").ifBlank { it.label } }
         }
     }
 

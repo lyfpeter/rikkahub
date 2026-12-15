@@ -172,7 +172,7 @@ fun ChatDrawerContent(
         }
     }
     val botNameByLabel = remember(lyfclawBots) {
-        lyfclawBots.associate { it.label to it.displayName.ifBlank { it.label } }
+        lyfclawBots.associate { it.label to (it.displayName ?: "").ifBlank { it.label } }
     }
     var showCreateGroupSheet by remember { mutableStateOf(false) }
     var groupToRename by remember { mutableStateOf<Conversation?>(null) }
@@ -368,7 +368,7 @@ fun ChatDrawerContent(
                     }
                     items(lyfclawBots, key = { "bot:${it.label}" }) { bot ->
                         NavigationDrawerItem(
-                            label = { Text(bot.displayName.ifBlank { bot.label }) },
+                            label = { Text((bot.displayName ?: "").ifBlank { bot.label }) },
                             selected = !currentIsGroup && bot.label == settings.lyfclawBotLabel,
                             onClick = {
                                 // 每个 bot 固定一个对话窗口：点开的就是该 bot 的历史对话
@@ -664,7 +664,7 @@ fun ChatDrawerContent(
                 Text(
                     stringResource(
                         R.string.lyfclaw_direct_switch_text,
-                        bot.displayName.ifBlank { bot.label },
+                        (bot.displayName ?: "").ifBlank { bot.label },
                     )
                 )
             },

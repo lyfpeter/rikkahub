@@ -1121,7 +1121,7 @@ class ChatService(
         }.also {
             botsCache = it
             botsCacheAt = now
-            botDisplayNameCache = it.associate { b -> b.label to b.displayName.ifBlank { b.label } }
+            botDisplayNameCache = it.associate { b -> (b.label) to (b.displayName ?: "").ifBlank { b.label } }
         }
     }
 
@@ -1401,9 +1401,9 @@ class ChatService(
                                         me.rerere.rikkahub.data.db.entity.LyfclawSnapshotCacheEntity(
                                             sessionId = s.id,
                                             botId = botId,
-                                            updatedAt = s.updatedAt,
-                                            messageCount = s.messageCount,
-                                            turnCount = s.turnCount,
+                                            updatedAt = s.updatedAt ?: 0.0,
+                                            messageCount = s.messageCount ?: 0,
+                                            turnCount = s.turnCount ?: 0,
                                             filterVersion = LYFCLAW_FILTER_VERSION,
                                             snapshotJson = payload.toString(),
                                         ),
@@ -2669,7 +2669,7 @@ class ChatService(
         val botId = bots.firstOrNull { it.label == botLabel }?.botId ?: return
         val summaries = runCatching { svc.listSessions(botId, limit = 200) }.getOrNull() ?: return
         for (s in summaries) {
-            runCatching { svc.deleteSession(s.id, s.botLabel.ifBlank { botLabel }) }
+            runCatching { svc.deleteSession(s.id, (s.botLabel ?: "").ifBlank { botLabel }) }
                 .onFailure { Log.w(TAG, "deleteLyfclawServerSessions: ${s.id} failed: ${it.message}") }
         }
         // 服务端会话删了，快照缓存一并清掉（否则残留行靠 fingerprints 永远命中不了，只会白占库）
