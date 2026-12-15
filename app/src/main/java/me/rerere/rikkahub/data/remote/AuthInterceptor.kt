@@ -15,7 +15,9 @@ import okhttp3.Response
  */
 class AuthInterceptor(
     private val settingsStore: SettingsStore,
-    private val authClient: LyfclawAuthClient,
+    // 惰性解析：AuthClient 从共享 OkHttpClient 派生，二者构造期互引；
+    // 只在真正遇到 401 需要刷新时才取值，此时两个单例均已构造完成。
+    private val authClient: Lazy<LyfclawAuthClient>,
 ) : Interceptor {
 
     // 串行化刷新：并发遇到的 401 只真正刷新一次，其余复用刚换到的 token
@@ -75,7 +77,7 @@ class AuthInterceptor(
             // 但如果 currentToken 仍是旧的（等于 staleToken）则继续刷新
             return runCatching {
                 runBlocking {
-                    val resp = authClient.refresh(settings.lyfclawBaseUrl, refreshToken)
+                    val resp = authClient.value.refresh(settings.lyfclawBaseUrl, refreshToken)
                     val newAccessToken = resp.session_id
                     val newRefreshToken = resp.refresh_token ?: refreshToken
                     settingsStore.update {

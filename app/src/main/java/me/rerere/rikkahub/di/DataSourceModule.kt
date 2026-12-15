@@ -201,7 +201,10 @@ val dataSourceModule = module {
     // AuthClient 从共享 OkHttpClient 派生（继承代理/UA），内部剥 AuthInterceptor
     // 防 refresh 递归——凭据经方法参数显式传递。
     single { LyfclawAuthClient(get()) }
-    single { AuthInterceptor(get(), get()) }
+    // 第二个参数惰性提供：OkHttpClient 构造期要求本拦截器，而本拦截器又需要
+    // LyfclawAuthClient（从 OkHttpClient 派生）——直接 get() 会形成构造环，
+    // 启动期 eager 实例（FcmTokenManager）解析时栈溢出。
+    single { AuthInterceptor(get(), lazy { get() }) }
     // T7: lyfclaw 对话服务（使用 OkHttp streaming）
     single { LyfclawChatService(get(), get()) }
     // lyfclaw 能力面客户端（技能 / 插件 / MCP / 用量）
