@@ -575,13 +575,18 @@ private fun DiscoverTab() {
     val navController = LocalNavController.current
     val settings by settingsState()
     val entries = buildList {
-        add(DiscoverEntry(stringResource(R.string.setting_page_extensions), Screen.Extensions))
         if (settings.isLyfclawLoggedIn) {
-            add(DiscoverEntry(stringResource(R.string.home_discover_schedule), Screen.LyfclawSchedule))
-            // 「点子」= 代码仓 docs/ 文档查看（/api/tenant/docs*，Markdown 渲染）
-            add(DiscoverEntry("点子", Screen.LyfclawDocs))
+            add(DiscoverEntry(stringResource(R.string.home_discover_skills), Screen.Skills))
+            add(DiscoverEntry(stringResource(R.string.home_discover_mcp), Screen.McpServices))
+            add(DiscoverEntry(stringResource(R.string.home_discover_plugins), Screen.Plugins))
+            add(DiscoverEntry(stringResource(R.string.home_discover_automations), Screen.LyfclawSchedule))
+            add(DiscoverEntry(stringResource(R.string.home_discover_usage), Screen.Stats))
+            // Docs = 代码仓 docs/ 文档查看（/api/tenant/docs*，Markdown 渲染）
+            add(DiscoverEntry(stringResource(R.string.home_discover_docs), Screen.LyfclawDocs))
+        } else {
+            add(DiscoverEntry(stringResource(R.string.setting_page_extensions), Screen.Extensions))
+            add(DiscoverEntry(stringResource(R.string.home_discover_usage), Screen.Stats))
         }
-        add(DiscoverEntry(stringResource(R.string.home_discover_stats), Screen.Stats))
     }
 
     Column(modifier = Modifier.fillMaxSize()) {

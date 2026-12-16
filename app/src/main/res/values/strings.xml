@@ -1882,9 +1882,13 @@
   <string name="home_contacts_add_bot">Add Bot</string>
   <string name="home_tab_discover">Discover</string>
   <string name="home_tab_me">Me</string>
-  <string name="home_discover_schedule">Scheduled Tasks</string>
+  <string name="home_discover_skills">Skills</string>
+  <string name="home_discover_mcp">MCP</string>
+  <string name="home_discover_plugins">Plugins</string>
+  <string name="home_discover_automations">Automations</string>
   <string name="home_discover_workspace">Workspace</string>
-  <string name="home_discover_stats">Usage Stats</string>
+  <string name="home_discover_usage">Usage</string>
+  <string name="home_discover_docs">Docs</string>
   <string name="lyfclaw_voice_no_audio">No valid audio was recorded</string>
   <string name="lyfclaw_offline_banner">Offline — messages will be sent when back online</string>
   <string name="lyfclaw_group_manage_title">Group Members</string>
