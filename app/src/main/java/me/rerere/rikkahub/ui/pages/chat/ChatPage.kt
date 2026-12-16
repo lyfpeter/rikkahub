@@ -706,16 +706,17 @@ private fun TopBar(
             ) {
                 Column {
                     val provider = chatModel?.findProvider(providers = settings.providers, checkOverwrite = false)
-                    // lyfclaw 模式：左上角一律显示「机器名（bot）」而非自动生成的会话标题
-                    // （标题派生自首条消息，会把机器名顶掉）。群会话优先显示群名，未命名回退成员名。
-                    val lyfclawTitle = when {
-                        !settings.isLyfclawLoggedIn -> null
+                    // lyfclaw 模式：左上角显示会话标题；空标题回落 bot 名称。
+                    // 群会话沿用 groupConversationTitle（未命名回退成员名）。
+                    val titleText = when {
+                        !settings.isLyfclawLoggedIn -> conversation.title
                         groupMembers.isNotEmpty() ->
                             groupConversationTitle(conversation, groupMembers.toMap())
-                        else -> settings.lyfclawBotLabel.ifBlank { null }
+                                .ifBlank { settings.lyfclawBotLabel }
+                        else -> conversation.title.ifBlank { settings.lyfclawBotLabel }
                     }
                     Text(
-                        text = lyfclawTitle ?: conversation.title.ifBlank {
+                        text = titleText.ifBlank {
                             stringResource(R.string.chat_page_new_chat)
                         },
                         maxLines = 1,
