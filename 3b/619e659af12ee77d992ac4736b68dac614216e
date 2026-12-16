@@ -1,0 +1,19 @@
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
+  s_b4eacefb55dd24::t_f64fb4f0021117 709-712,715-716,719
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "3b619e659af12ee77d992ac4736b68dac614216e",
+  "prompts": {},
+  "sessions": {
+    "s_b4eacefb55dd24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e8f-2247-7231-bf8d-87866bac9b57",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
