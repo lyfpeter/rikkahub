@@ -91,20 +91,6 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
             item {
                 CardGroup {
                     switchItem(
-                        checked = displaySetting.showMessageJumper,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showMessageJumper = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_message_jumper_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_message_jumper_title)) },
-                    )
-                    if (displaySetting.showMessageJumper) {
-                        switchItem(
-                            checked = displaySetting.messageJumperOnLeft,
-                            onCheckedChange = { updateDisplaySetting(displaySetting.copy(messageJumperOnLeft = it)) },
-                            supportingContent = { Text(stringResource(R.string.setting_display_page_message_jumper_position_desc)) },
-                            headlineContent = { Text(stringResource(R.string.setting_display_page_message_jumper_position_title)) },
-                        )
-                    }
-                    switchItem(
                         checked = displaySetting.enableAutoScroll,
                         onCheckedChange = { updateDisplaySetting(displaySetting.copy(enableAutoScroll = it)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_enable_auto_scroll_desc)) },

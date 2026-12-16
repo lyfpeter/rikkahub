@@ -254,7 +254,6 @@
   <string name="chat_page_no_conversations">Keine Unterhaltungen</string>
   <string name="chat_page_regenerate_title">Titel neu generieren</string>
   <string name="chat_page_save">Speichern</string>
-  <string name="chat_page_scroll_to_bottom">Nach unten scrollen</string>
   <string name="chat_page_search_chats">Chats durchsuchen</string>
   <string name="chat_page_today">Heute</string>
   <string name="chat_page_yesterday">Gestern</string>
@@ -709,8 +708,6 @@
   <string name="setting_display_page_chat_font_family_serif">Serif</string>
   <string name="setting_display_page_chat_font_family_title">Chat-Schriftart</string>
   <string name="setting_display_page_show_line_numbers_title">Zeilennummern anzeigen</string>
-  <string name="setting_display_page_show_message_jumper_desc">Zeigt beim Scrollen der Chatliste Schnellsprung-Schaltflächen am rechten Rand an</string>
-  <string name="setting_display_page_show_message_jumper_title">Nachrichtensprung anzeigen</string>
   <string name="setting_display_page_show_model_name_desc">Ob Modellnamen in Chatnachrichten angezeigt werden</string>
   <string name="setting_display_page_show_model_name_title">Modellnamen anzeigen</string>
   <string name="setting_display_page_show_thinking_content_desc">Ob der Denkprozess während der Generierung standardmäßig aufgeklappt angezeigt wird</string>
@@ -724,8 +721,6 @@
   <string name="setting_display_page_font_size_title">Chat-Schriftgröße</string>
   <string name="setting_display_page_live_update_notification">Live-Update-Benachrichtigung</string>
   <string name="setting_display_page_live_update_notification_desc">Echtzeit-Aktualisierungen der Benachrichtigung während der Nachrichtengenerierung anzeigen (Android 15+)</string>
-  <string name="setting_display_page_message_jumper_position_desc">Nachrichten-Sprungleiste auf die linke Seite verschieben</string>
-  <string name="setting_display_page_message_jumper_position_title">Position der Nachrichten-Sprungleiste</string>
   <string name="setting_display_page_notification_message_generated">Benachrichtigung nach generierter Nachricht aktivieren</string>
   <string name="setting_display_page_notification_message_generated_desc">Eine Benachrichtigung anzeigen, wenn eine Nachricht generiert wurde und die App nicht im Vordergrund ist</string>
   <string name="setting_files_page_clean_range_description">Wähle Dateien aus, die dauerhaft gelöscht werden sollen. Diese Aktion kann nicht rückgängig gemacht werden.</string>

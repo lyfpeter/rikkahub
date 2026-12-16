@@ -291,7 +291,6 @@
   <string name="chat_page_no_conversations">대화 없음</string>
   <string name="chat_page_regenerate_title">제목 다시 생성</string>
   <string name="chat_page_save">저장</string>
-  <string name="chat_page_scroll_to_bottom">맨 아래로 스크롤</string>
   <string name="chat_page_search_chats">채팅 검색</string>
   <string name="chat_page_today">오늘</string>
   <string name="chat_page_yesterday">어제</string>
@@ -648,8 +647,6 @@
   <string name="setting_display_page_font_size_title">채팅 글꼴 크기</string>
   <string name="setting_display_page_live_update_notification">실시간 업데이트 알림</string>
   <string name="setting_display_page_live_update_notification_desc">메시지 생성 중 실시간 알림 업데이트 표시 (Android 15+)</string>
-  <string name="setting_display_page_message_jumper_position_desc">메시지 점퍼를 왼쪽으로 이동</string>
-  <string name="setting_display_page_message_jumper_position_title">메시지 점퍼 위치</string>
   <string name="setting_display_page_notification_message_generated">메시지 생성 완료 알림 활성화</string>
   <string name="setting_display_page_notification_message_generated_desc">앱이 전경에 있지 않을 때 메시지가 생성되면 알림 표시</string>
   <string name="setting_display_page_paste_long_text_as_file_desc">복사한 텍스트가 임계값을 초과하면 자동으로 파일 첨부로 저장</string>
@@ -663,8 +660,6 @@
   <string name="setting_display_page_show_datetime_in_message_title">메시지에 날짜와 시간 표시</string>
   <string name="setting_display_page_show_line_numbers_desc">코드 블록에 줄 번호 표시</string>
   <string name="setting_display_page_show_line_numbers_title">줄 번호 표시</string>
-  <string name="setting_display_page_show_message_jumper_desc">채팅 목록을 스크롤할 때 오른쪽에 빠른 점프 버튼 표시</string>
-  <string name="setting_display_page_show_message_jumper_title">메시지 점프 버튼 표시</string>
   <string name="setting_display_page_show_model_name_desc">채팅 메시지에 모델 이름을 표시할지 여부</string>
   <string name="setting_display_page_show_model_name_title">모델 이름 표시</string>
   <string name="setting_display_page_show_thinking_content_desc">생성 중 기본적으로 사고 과정을 펼쳐서 표시할지 여부</string>

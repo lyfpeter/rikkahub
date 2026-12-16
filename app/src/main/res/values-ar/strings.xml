@@ -347,7 +347,6 @@
   <string name="chat_page_rename">إعادة تسمية</string>
   <string name="chat_page_rename_folder">إعادة تسمية المجلد</string>
   <string name="chat_page_save">حفظ</string>
-  <string name="chat_page_scroll_to_bottom">التمرير إلى الأسفل</string>
   <string name="chat_page_search_chats">البحث في الدردشات</string>
   <string name="chat_page_today">اليوم</string>
   <string name="chat_page_voice_configure_asr">قم بضبط ASR في إعدادات الكلام أولاً</string>
@@ -795,8 +794,6 @@
   <string name="setting_display_page_font_size_title">حجم خط الدردشة</string>
   <string name="setting_display_page_live_update_notification">إشعار التحديث المباشر</string>
   <string name="setting_display_page_live_update_notification_desc">إظهار تحديثات الإشعارات في الوقت الفعلي أثناء إنشاء الرسائل (Android 15+)</string>
-  <string name="setting_display_page_message_jumper_position_desc">نقل أداة الانتقال بين الرسائل إلى الجانب الأيسر</string>
-  <string name="setting_display_page_message_jumper_position_title">موضع أداة الانتقال بين الرسائل</string>
   <string name="setting_display_page_notification_message_generated">تفعيل الإشعار بعد إنشاء الرسالة</string>
   <string name="setting_display_page_notification_message_generated_desc">إظهار إشعار عند إنشاء رسالة إذا لم يكن التطبيق في المقدمة</string>
   <string name="setting_display_page_paste_long_text_as_file_desc">عندما يتجاوز النص المُلصق الحد المحدد، يتم حفظه تلقائيًا كمرفق ملف</string>
@@ -810,8 +807,6 @@
   <string name="setting_display_page_show_datetime_in_message_title">عرض التاريخ والوقت في الرسالة</string>
   <string name="setting_display_page_show_line_numbers_desc">عرض أرقام الأسطر في كتل التعليمات البرمجية</string>
   <string name="setting_display_page_show_line_numbers_title">إظهار أرقام الأسطر</string>
-  <string name="setting_display_page_show_message_jumper_desc">عرض أزرار الانتقال السريع على اليمين عند التمرير في قائمة المحادثات</string>
-  <string name="setting_display_page_show_message_jumper_title">إظهار أداة الانتقال السريع بين الرسائل</string>
   <string name="setting_display_page_show_model_name_desc">ما إذا كان سيتم عرض أسماء النماذج في رسائل الدردشة</string>
   <string name="setting_display_page_show_model_name_title">إظهار اسم النموذج</string>
   <string name="setting_display_page_show_thinking_content_desc">ما إذا كان سيتم توسيع عملية التفكير وعرضها افتراضيًا أثناء التوليد</string>

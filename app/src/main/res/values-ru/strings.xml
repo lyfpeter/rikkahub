@@ -291,7 +291,6 @@
   <string name="chat_page_no_conversations">Нет бесед</string>
   <string name="chat_page_regenerate_title">Сгенерировать заголовок заново</string>
   <string name="chat_page_save">Сохранить</string>
-  <string name="chat_page_scroll_to_bottom">Прокрутить вниз</string>
   <string name="chat_page_search_chats">Поиск чатов</string>
   <string name="chat_page_today">Сегодня</string>
   <string name="chat_page_yesterday">Вчера</string>
@@ -648,8 +647,6 @@
   <string name="setting_display_page_font_size_title">Размер шрифта чата</string>
   <string name="setting_display_page_live_update_notification">Уведомление об обновлении в реальном времени</string>
   <string name="setting_display_page_live_update_notification_desc">Показывать уведомления об обновлениях в реальном времени во время генерации сообщений (Android 15+)</string>
-  <string name="setting_display_page_message_jumper_position_desc">Переместить переходчик сообщений влево</string>
-  <string name="setting_display_page_message_jumper_position_title">Положение перехода к сообщению</string>
   <string name="setting_display_page_notification_message_generated">Включить уведомление после генерации сообщения</string>
   <string name="setting_display_page_notification_message_generated_desc">Показывать уведомление при генерации сообщения, если приложение не активно</string>
   <string name="setting_display_page_paste_long_text_as_file_desc">При вставке текста, превышающего порог, автоматически сохранять его как файл-вложение</string>
@@ -663,8 +660,6 @@
   <string name="setting_display_page_show_datetime_in_message_title">Показывать дату и время в сообщении</string>
   <string name="setting_display_page_show_line_numbers_desc">Отображать номера строк в блоках кода</string>
   <string name="setting_display_page_show_line_numbers_title">Показывать номера строк</string>
-  <string name="setting_display_page_show_message_jumper_desc">Отображать кнопки быстрого перехода справа при прокрутке списка чатов</string>
-  <string name="setting_display_page_show_message_jumper_title">Показывать переходчик к сообщению</string>
   <string name="setting_display_page_show_model_name_desc">Отображать ли названия моделей в сообщениях чата</string>
   <string name="setting_display_page_show_model_name_title">Показывать название модели</string>
   <string name="setting_display_page_show_thinking_content_desc">Расширять и показывать процесс мышления по умолчанию во время генерации</string>

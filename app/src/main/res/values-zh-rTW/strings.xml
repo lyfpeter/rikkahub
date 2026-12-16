@@ -291,7 +291,6 @@
   <string name="chat_page_no_conversations">沒有對話記錄</string>
   <string name="chat_page_regenerate_title">重新生成標題</string>
   <string name="chat_page_save">保存</string>
-  <string name="chat_page_scroll_to_bottom">滾動到底部</string>
   <string name="chat_page_search_chats">搜尋聊天</string>
   <string name="chat_page_today">今天</string>
   <string name="chat_page_yesterday">昨天</string>
@@ -648,8 +647,6 @@
   <string name="setting_display_page_font_size_title">聊天字體大小</string>
   <string name="setting_display_page_live_update_notification">即時更新通知</string>
   <string name="setting_display_page_live_update_notification_desc">在訊息產生期間顯示即時通知更新（Android 15+）</string>
-  <string name="setting_display_page_message_jumper_position_desc">將訊息跳轉按鈕移至左側</string>
-  <string name="setting_display_page_message_jumper_position_title">訊息跳轉位置</string>
   <string name="setting_display_page_notification_message_generated">在訊息產生後啟用通知</string>
   <string name="setting_display_page_notification_message_generated_desc">當應用程式不在前景時，若產生新訊息則顯示通知</string>
   <string name="setting_display_page_paste_long_text_as_file_desc">貼上文字超過上限時，自動儲存為檔案附件</string>
@@ -663,8 +660,6 @@
   <string name="setting_display_page_show_datetime_in_message_title">在訊息中顯示日期和時間</string>
   <string name="setting_display_page_show_line_numbers_desc">在程式碼區塊中顯示行號</string>
   <string name="setting_display_page_show_line_numbers_title">顯示行號</string>
-  <string name="setting_display_page_show_message_jumper_desc">在捲動聊天列表時，在右側顯示快速跳轉按鈕</string>
-  <string name="setting_display_page_show_message_jumper_title">消息導航按鈕</string>
   <string name="setting_display_page_show_model_name_desc">是否在聊天消息中顯示模型名稱</string>
   <string name="setting_display_page_show_model_name_title">顯示模型名稱</string>
   <string name="setting_display_page_show_thinking_content_desc">是否在生成時預設展開並顯示思考過程</string>
