@@ -1,0 +1,29 @@
+app/src/main/res/values-zh/strings.xml
+  s_b4eacefb55dd24::t_dfd8cedbbe029a 1869
+  s_b4eacefb55dd24::t_d0dcef6a92bc70 1848-1868,1870
+app/src/main/res/values/strings.xml
+  s_b4eacefb55dd24::t_dfd8cedbbe029a 1874
+  s_b4eacefb55dd24::t_40c5c5ac9d59ad 1853-1873,1875
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/skills/LyfclawSkillState.kt
+  s_b4eacefb55dd24::t_b8bbcd545938b5 1-66
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/skills/LyfclawSkillsPage.kt
+  s_b4eacefb55dd24::t_4b4504752bb4eb 3-4,12,15-16,18-21,24,26,30-31,40,42,53,56,63,69,79,86-87,89,91-94,96-106,112-118,133-139,141-159,162-169,171-228,235-242,244-245,247-268,271,281,283-292,300-366,370-371,376,398-417,420-483,486,488-493,495-558,563-589,592-593,601,616,624,627-646,652,658-660,677-682,694,697,701-706,713-714,719-720,729-761
+app/src/test/java/me/rerere/rikkahub/ui/pages/extensions/skills/LyfclawSkillStateTest.kt
+  s_b4eacefb55dd24::t_f7291feb89fb54 1-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "f454d0092271c1a106b55cd97b499fd797e998f6",
+  "prompts": {},
+  "sessions": {
+    "s_b4eacefb55dd24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e8f-2247-7231-bf8d-87866bac9b57",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
