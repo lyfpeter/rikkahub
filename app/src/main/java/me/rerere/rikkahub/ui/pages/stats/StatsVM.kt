@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.stats
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,10 +58,17 @@ data class UsagePoint(
     val totalTokens get() = promptTokens + completionTokens
 }
 
-data class ModelUsageItem(
-    // 模型已被删除且没有名称快照时为空
+data class UsageRankingItem(
+    // 维度值缺失时为空
     val name: String?,
     val totalTokens: Long,
+)
+
+/** lyfclaw 后端 aggregated 质量字段；本地模式为 null。 */
+data class LyfclawUsageQuality(
+    val cacheHitRatio: Double?,
+    val estimatedCostUsd: Double,
+    val uniqueKeys: Int,
 )
 
 data class UsageStats(
@@ -68,8 +76,9 @@ data class UsageStats(
     val totals: UsageTotals,
     val points: List<UsagePoint>,
     val byMonth: Boolean,
-    val models: List<ModelUsageItem>,
+    val ranking: List<UsageRankingItem>,
     val sources: List<SourceUsage>,
+    val quality: LyfclawUsageQuality? = null,
 )
 
 class StatsVM(
@@ -89,6 +98,15 @@ class StatsVM(
 
     private val _range = MutableStateFlow(UsageRange.MONTH)
     val range = _range.asStateFlow()
+
+    private val _remoteDimension = MutableStateFlow(LyfclawUsageDimension.MODEL)
+    val remoteDimension = _remoteDimension.asStateFlow()
+
+    private val _remoteError = MutableStateFlow<String?>(null)
+    val remoteError = _remoteError.asStateFlow()
+
+    private val _remoteLoading = MutableStateFlow(false)
+    val remoteLoading = _remoteLoading.asStateFlow()
 
     // lyfclaw 模式的套餐 / 配额摘要（本地模式为 null）
     private val _summary = MutableStateFlow<LyfclawUsageSummary?>(null)
@@ -119,6 +137,16 @@ class StatsVM(
         if (range == _range.value) return
         _range.value = range
         loadUsage(range)
+    }
+
+    fun setRemoteDimension(dimension: LyfclawUsageDimension) {
+        if (dimension == _remoteDimension.value) return
+        _remoteDimension.value = dimension
+        if (isLyfclaw()) loadRemoteUsage(_range.value)
+    }
+
+    fun retryRemote() {
+        if (isLyfclaw()) loadRemoteUsage(_range.value)
     }
 
     private suspend fun loadStats() {
@@ -170,11 +198,11 @@ class StatsVM(
             val buckets = usageRecordDAO.getTotalsByBucket(if (byMonth) "%Y-%m" else "%Y-%m-%d", since)
             val points = if (byMonth) monthlyPoints(buckets, today) else dailyPoints(buckets, startDate!!, today)
             val settings = settingsStore.awaitLoaded()
-            val models = usageRecordDAO.getTotalsByModel(since).map { usage ->
+            val ranking = usageRecordDAO.getTotalsByModel(since).map { usage ->
                 val model = usage.modelId
                     ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
                     ?.let { settings.findModelById(it) }
-                ModelUsageItem(
+                UsageRankingItem(
                     name = model?.displayName?.ifBlank { null } ?: model?.modelId ?: usage.modelName,
                     totalTokens = usage.promptTokens + usage.completionTokens,
                 )
@@ -184,31 +212,39 @@ class StatsVM(
                 totals = totals,
                 points = points,
                 byMonth = byMonth,
-                models = models,
+                ranking = ranking,
                 sources = usageRecordDAO.getTotalsBySource(since),
             )
         }
     }
 
-    /**
-     * lyfclaw 模式的用量：走后端 `/api/tenant/usage` 系接口，维度固定 `model`
-     * （一次请求即可同时得到时间趋势与按模型排行）。
-     */
+    /** lyfclaw 模式的用量：走后端 `/api/tenant/usage` 系接口，按当前维度出排行。 */
     private fun loadRemoteUsage(range: UsageRange) {
         usageJob?.cancel()
         usageJob = viewModelScope.launch {
-            runCatching {
+            _remoteLoading.value = true
+            _remoteError.value = null
+            try {
                 val (period, granularity, startDate) = remoteWindow(range)
+                runCatching { capabilitiesClient.fetchUsageSummary() }
+                    .getOrNull()
+                    ?.let { _summary.value = it }
                 val report = capabilitiesClient.fetchUsageMetrics(
-                    dimension = "model",
+                    dimension = _remoteDimension.value.wireValue,
                     granularity = granularity,
                     period = period,
                     startDate = startDate,
                 )
-                _summary.value = runCatching { capabilitiesClient.fetchUsageSummary() }.getOrNull()
                 _usage.value = report.toUsageStats(range, byMonth = granularity == "month")
-            }.onFailure {
-                _usage.value = null
+                _remoteLoading.value = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // Keep the last successful report visible; the error card drives retry.
+                _remoteError.value = error.message
+                    ?: error::class.simpleName
+                    ?: "Failed to load usage"
+                _remoteLoading.value = false
             }
         }
     }
@@ -242,10 +278,10 @@ class StatsVM(
                     cachedTokens = group.sumOf { it.cacheReadTokens },
                 )
             }
-        val models = items
+        val ranking = items
             .groupBy { it.dimensionKey }
             .map { (key, group) ->
-                ModelUsageItem(
+                UsageRankingItem(
                     name = key.ifBlank { null },
                     totalTokens = group.sumOf { it.promptTokens + it.completionTokens },
                 )
@@ -256,8 +292,13 @@ class StatsVM(
             totals = totals,
             points = points,
             byMonth = byMonth,
-            models = models,
+            ranking = ranking,
             sources = emptyList(),
+            quality = LyfclawUsageQuality(
+                cacheHitRatio = aggregated.cacheHitRatio,
+                estimatedCostUsd = aggregated.estimatedCostUsd,
+                uniqueKeys = aggregated.uniqueKeys,
+            ),
         )
     }
 

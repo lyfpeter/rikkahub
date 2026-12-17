@@ -115,6 +115,7 @@ data class LyfclawUsageMetricsAggregated(
     @SerialName("total_tokens") val totalTokens: Long = 0,
     @SerialName("cache_read_tokens") val cacheReadTokens: Long = 0,
     @SerialName("cache_write_tokens") val cacheWriteTokens: Long = 0,
+    @SerialName("cache_hit_ratio") val cacheHitRatio: Double? = null,
     @SerialName("reasoning_tokens") val reasoningTokens: Long = 0,
     @SerialName("estimated_cost_usd") val estimatedCostUsd: Double = 0.0,
     @SerialName("unique_keys") val uniqueKeys: Int = 0,

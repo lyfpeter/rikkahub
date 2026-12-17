@@ -24,7 +24,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -63,22 +62,13 @@ import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.UsageSource
 import me.rerere.rikkahub.data.db.dao.SourceUsage
-import me.rerere.rikkahub.service.LyfclawUsageSummary
 import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityTopBar
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
-import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.longOrNull
 import org.koin.androidx.compose.koinViewModel
-import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -87,9 +77,6 @@ import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-// 排行里单独列出的条目数，其余并成「其他」
-private const val RANKING_LIMIT = 8
-
 @Composable
 fun StatsPage(vm: StatsVM = koinViewModel()) {
     val stats by vm.stats.collectAsStateWithLifecycle()
@@ -97,6 +84,12 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
     val range by vm.range.collectAsStateWithLifecycle()
     val isLyfclawLoggedIn by vm.isLyfclawLoggedIn.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
+    val remoteDimension by vm.remoteDimension.collectAsStateWithLifecycle()
+    val remoteError by vm.remoteError.collectAsStateWithLifecycle()
+    val remoteLoading by vm.remoteLoading.collectAsStateWithLifecycle()
+    val unknownRankingLabel = stringResource(
+        if (isLyfclawLoggedIn) R.string.lyfclaw_usage_unknown_value else R.string.stats_page_unknown_model,
+    )
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -137,11 +130,15 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
             ) {
                 // lyfclaw 模式：本地热力图与计数无后端对应，改为套餐 / 配额摘要
                 if (isLyfclawLoggedIn) {
-                    summary?.let { plan ->
-                        item {
-                            PlanSummaryCard(summary = plan, modifier = Modifier.padding(horizontal = 8.dp))
-                        }
-                    }
+                    lyfclawUsageSection(
+                        summary = summary,
+                        usage = usage,
+                        dimension = remoteDimension,
+                        error = remoteError,
+                        loading = remoteLoading,
+                        onDimensionChange = vm::setRemoteDimension,
+                        onRetry = vm::retryRemote,
+                    )
                 } else {
                     item {
                         HeatmapCard(
@@ -177,19 +174,28 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
                         }
                         item {
                             RankingCard(
-                                title = stringResource(R.string.stats_page_by_model),
-                                items = usage.models.map { model ->
-                                    (model.name ?: stringResource(R.string.stats_page_unknown_model)) to model.totalTokens
+                                title = stringResource(
+                                    if (isLyfclawLoggedIn) {
+                                        remoteDimension.titleRes
+                                    } else {
+                                        R.string.stats_page_by_model
+                                    },
+                                ),
+                                items = usage.ranking.map { item ->
+                                    (item.name ?: unknownRankingLabel) to
+                                        item.totalTokens
                                 },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
-                        item {
-                            RankingCard(
-                                title = stringResource(R.string.stats_page_by_source),
-                                items = usage.sources.map { source -> sourceLabel(source) to source.totalTokens },
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                            )
+                        if (!isLyfclawLoggedIn) {
+                            item {
+                                RankingCard(
+                                    title = stringResource(R.string.stats_page_by_source),
+                                    items = usage.sources.map { source -> sourceLabel(source) to source.totalTokens },
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -197,85 +203,6 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
         }
     }
 }
-
-@Composable
-private fun PlanSummaryCard(summary: LyfclawUsageSummary, modifier: Modifier = Modifier) {
-    val limits = summary.limits
-    val budget = summary.budget
-    val budgetConfigured = budget.boolean("configured") == true
-    val tokenDim = budget.obj("token")
-    val costDim = budget.obj("cost")
-    val tokenBudget = tokenDim.long("budget") ?: 0L
-    val tokenUsed = tokenDim.long("used") ?: 0L
-    val costBudget = costDim.double("budget") ?: 0.0
-    val costUsed = costDim.double("used") ?: 0.0
-
-    Card(modifier = modifier.fillMaxWidth(), colors = CustomColors.cardColorsOnSurfaceContainer) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(stringResource(R.string.stats_page_plan_title), style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Tag { Text(summary.planCode.ifBlank { "-" }) }
-                if (summary.role.isNotBlank()) {
-                    Tag { Text(summary.role) }
-                }
-            }
-            if (budgetConfigured && (tokenBudget > 0 || costBudget > 0)) {
-                if (tokenBudget > 0) {
-                    BudgetRow(
-                        label = stringResource(R.string.stats_page_plan_monthly_tokens),
-                        used = formatTokens(tokenUsed),
-                        budget = formatTokens(tokenBudget),
-                        fraction = (tokenUsed.toFloat() / tokenBudget).coerceIn(0f, 1f),
-                    )
-                }
-                if (costBudget > 0) {
-                    BudgetRow(
-                        label = stringResource(R.string.stats_page_plan_monthly_cost),
-                        used = "$%.2f".format(costUsed),
-                        budget = "$%.2f".format(costBudget),
-                        fraction = (costUsed / costBudget).toFloat().coerceIn(0f, 1f),
-                    )
-                }
-            } else {
-                Text(
-                    text = stringResource(R.string.stats_page_plan_no_budget),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BudgetRow(label: String, used: String, budget: String, fraction: Float) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(
-                text = "$used / $budget",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-private fun JsonObject?.obj(key: String): JsonObject? = this?.get(key) as? JsonObject
-private fun JsonObject?.long(key: String): Long? = (this?.get(key) as? JsonPrimitive)?.longOrNull
-private fun JsonObject?.double(key: String): Double? = (this?.get(key) as? JsonPrimitive)?.doubleOrNull
-private fun JsonObject?.boolean(key: String): Boolean? = (this?.get(key) as? JsonPrimitive)?.booleanOrNull
-
 @Composable
 private fun HeatmapCard(requestsPerDay: Map<LocalDate, Int>, modifier: Modifier = Modifier) {
     Card(
@@ -866,38 +793,4 @@ private fun StatCard(
             )
         }
     }
-}
-
-// 坐标轴上限取 (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10) × 10^n 里不小于最大值的那个，刻度整齐又不会空出太多
-private fun niceCeil(value: Long): Long {
-    if (value <= 0) return 0
-    var magnitude = 1L
-    while (magnitude * 10 <= value) magnitude *= 10
-    return listOf(10L, 15L, 20L, 25L, 30L, 40L, 50L, 60L, 80L, 100L)
-        .map { it * magnitude / 10 }
-        .first { it >= value }
-}
-
-// 刻度用的紧凑数字，去掉末尾多余的 0（500K、2.5M 而不是 500.0K、2.50M）
-private fun formatAxis(count: Long): String {
-    val (value, unit) = when {
-        count >= 1_000_000_000 -> count / 1_000_000_000.0 to "B"
-        count >= 1_000_000 -> count / 1_000_000.0 to "M"
-        count >= 1_000 -> count / 1_000.0 to "K"
-        else -> count.toDouble() to ""
-    }
-    return BigDecimal(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + unit
-}
-
-private fun formatCount(count: Long): String = when {
-    count >= 1_000_000 -> "%.1fM".format(count / 1_000_000.0)
-    count >= 1_000 -> "%.1fK".format(count / 1_000.0)
-    else -> count.toString()
-}
-
-private fun formatTokens(count: Long): String = when {
-    count >= 1_000_000_000 -> "%.2fB".format(count / 1_000_000_000.0)
-    count >= 1_000_000 -> "%.2fM".format(count / 1_000_000.0)
-    count >= 1_000 -> "%.1fK".format(count / 1_000.0)
-    else -> count.toString()
 }
