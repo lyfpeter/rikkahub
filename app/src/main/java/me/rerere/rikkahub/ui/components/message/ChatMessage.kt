@@ -51,6 +51,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.buildAnnotatedString
@@ -136,7 +137,8 @@ fun ChatMessage(
         )
         return
     }
-    val settings = LocalSettings.current.displaySetting
+    val appSettings = LocalSettings.current
+    val settings = appSettings.displaySetting
     val chatFontFamily = LocalChatFontFamily.current ?: rememberChatFontFamily(settings)
     val textStyle = LocalTextStyle.current.copy(
         fontSize = LocalTextStyle.current.fontSize * settings.fontSizeRatio,
@@ -148,6 +150,13 @@ fun ChatMessage(
     val navController = LocalNavController.current
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
+    val workedStats = remember(message, appSettings.isLyfclawLoggedIn, turnActivity) {
+        if (appSettings.isLyfclawLoggedIn && message.role == MessageRole.ASSISTANT && turnActivity == null) {
+            buildLyfclawWorkedStats(message)
+        } else {
+            null
+        }
+    }
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = if (message.role == MessageRole.USER) Alignment.End else Alignment.Start,
@@ -186,6 +195,7 @@ fun ChatMessage(
                 annotations = message.annotations,
                 loading = loading,
                 turnActivity = turnActivity,
+                workedStats = workedStats,
                 model = model,
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
@@ -279,6 +289,31 @@ private const val COLLAPSED_VISIBLE_STEPS = 2
 private fun isReasoningOnly(block: MessagePartBlock.ThinkingBlock): Boolean =
     block.steps.fastAll { it is ThinkingStep.ReasoningStep }
 
+@Composable
+private fun lyfclawWorkedSummaryText(stats: LyfclawWorkedStats): String {
+    val parts = mutableListOf<String>()
+    stats.durationSeconds?.let {
+        parts.add(stringResource(R.string.lyfclaw_worked_duration_seconds, it))
+    }
+    parts.add(
+        pluralStringResource(
+            R.plurals.lyfclaw_worked_tool_count,
+            stats.toolCount,
+            stats.toolCount,
+        ),
+    )
+    if (stats.failed > 0) {
+        parts.add(stringResource(R.string.lyfclaw_worked_failed_count, stats.failed))
+    }
+    if (stats.interrupted > 0) {
+        parts.add(stringResource(R.string.lyfclaw_worked_interrupted_count, stats.interrupted))
+    }
+    if (stats.denied > 0) {
+        parts.add(stringResource(R.string.lyfclaw_worked_denied_count, stats.denied))
+    }
+    return parts.joinToString(" · ")
+}
+
 @OptIn(FlowPreview::class)
 @Composable
 private fun MessagePartsBlock(
@@ -291,6 +326,7 @@ private fun MessagePartsBlock(
     // M3 live 轮活动投影：非 null 时 ThinkingBlock（工具/推理链）让位给 headline 摘要行，
     // 失败/待审批卡仍直显（LyfclawTurnActivity 内处理）；正文 ContentBlock 照常流式
     turnActivity: me.rerere.ai.ui.projection.ProjectionRow.TurnRow? = null,
+    workedStats: LyfclawWorkedStats? = null,
     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
     onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
     onUserMessageClick: (() -> Unit)? = null,
@@ -360,17 +396,29 @@ private fun MessagePartsBlock(
                     }
                     // 折叠态动词分组摘要（2026-12-06 任务链三端对齐，与企微终态卡/
                     // Web 折叠块同语义）：≥2 类时「跑了命令、读了文件、搜了网页」
-                    val collapsedVerbSummary = remember(block.steps) {
+                    val toolSteps = remember(block.steps) {
+                        block.steps.filterIsInstance<ThinkingStep.ToolStep>()
+                    }
+                    val collapsedVerbSummary = remember(toolSteps) {
                         summarizeToolsByVerb(
-                            block.steps.filterIsInstance<ThinkingStep.ToolStep>().map { it.tool.toolName }
+                            toolSteps.map { it.tool.toolName }
                         )
                     }
+                    val workedSummary = workedStats
+                        ?.takeIf { toolSteps.isNotEmpty() }
+                        ?.let { lyfclawWorkedSummaryText(it) }
+                    val workedHasProblems = workedStats
+                        ?.let { it.failed + it.interrupted + it.denied > 0 } == true
+                    val collapsedSummary = listOfNotNull(
+                        collapsedVerbSummary.takeIf { it.isNotBlank() && !workedHasProblems },
+                        workedSummary,
+                    ).joinToString(" · ")
                     ChainOfThought(
                         modifier = Modifier.animateContentSize(),
                         steps = block.steps,
                         collapsedVisibleCount = collapsedVisibleCount,
                         collapsedAdaptiveWidth = isReasoningOnlyBlock,
-                        collapsedSummary = collapsedVerbSummary,
+                        collapsedSummary = collapsedSummary,
                         cardColors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity),
                         ),

@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,7 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -80,6 +82,11 @@ fun LyfclawSchedulePage(
     val busyCreate by vm.busyCreate.collectAsStateWithLifecycle()
     val selectedTask by vm.selectedTask.collectAsStateWithLifecycle()
     val runsState by vm.runsState.collectAsStateWithLifecycle()
+
+    var taskFilterName by rememberSaveable { mutableStateOf(ScheduleTaskFilter.All.name) }
+    val taskFilter = ScheduleTaskFilter.valueOf(taskFilterName)
+    val taskSummary = remember(tasks) { scheduleTaskSummary(tasks) }
+    val filteredTasks = remember(tasks, taskFilter) { filterScheduleTasks(tasks, taskFilter) }
 
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var createError by remember { mutableStateOf<String?>(null) }
@@ -168,7 +175,24 @@ fun LyfclawSchedulePage(
                         }
                     }
                 }
-                items(tasks, key = { task -> task.id }) { task ->
+                item(key = "summary") {
+                    ScheduleSummarySection(
+                        summary = taskSummary,
+                        selected = taskFilter,
+                        onSelect = { taskFilterName = it.name },
+                    )
+                }
+                if (filteredTasks.isEmpty()) {
+                    item(key = "filter_empty") {
+                        Text(
+                            text = stringResource(R.string.lyfclaw_schedule_filter_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+                items(filteredTasks, key = { task -> task.id }) { task ->
                     ScheduleTaskCard(
                         task = task,
                         busy = busyTaskId == task.id,
@@ -397,6 +421,80 @@ private fun ScheduleTaskCard(
     }
 }
 
+@Composable
+private fun ScheduleSummarySection(
+    summary: ScheduleTaskSummary,
+    selected: ScheduleTaskFilter,
+    onSelect: (ScheduleTaskFilter) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ScheduleMetric(
+                    label = stringResource(R.string.lyfclaw_schedule_summary_total),
+                    value = summary.total.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+                ScheduleMetric(
+                    label = stringResource(R.string.lyfclaw_schedule_summary_active),
+                    value = summary.active.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+                ScheduleMetric(
+                    label = stringResource(R.string.lyfclaw_schedule_summary_paused),
+                    value = summary.paused.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScheduleFilterChip(
+                    label = stringResource(R.string.lyfclaw_schedule_filter_all, summary.total),
+                    selected = selected == ScheduleTaskFilter.All,
+                    onClick = { onSelect(ScheduleTaskFilter.All) },
+                )
+                ScheduleFilterChip(
+                    label = stringResource(R.string.lyfclaw_schedule_filter_active, summary.active),
+                    selected = selected == ScheduleTaskFilter.Active,
+                    onClick = { onSelect(ScheduleTaskFilter.Active) },
+                )
+                ScheduleFilterChip(
+                    label = stringResource(R.string.lyfclaw_schedule_filter_paused, summary.paused),
+                    selected = selected == ScheduleTaskFilter.Paused,
+                    onClick = { onSelect(ScheduleTaskFilter.Paused) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(text = value, style = MaterialTheme.typography.titleLarge)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ScheduleFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+    )
+}
+
 internal data class ScheduleEdit(
     val name: String?,
     val cronExpr: String?,
@@ -588,6 +686,14 @@ private fun ScheduleRunsSection(
         }
 
         else -> {
+            val runs = runsState.runs
+            var runFilterName by rememberSaveable(runsState.taskId) {
+                mutableStateOf(ScheduleRunFilter.All.name)
+            }
+            val runFilter = ScheduleRunFilter.valueOf(runFilterName)
+            val runCounts = remember(runs) { scheduleRunCounts(runs) }
+            val filteredRuns = remember(runs, runFilter) { filterScheduleRuns(runs, runFilter) }
+
             if (runsState.loading) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -611,14 +717,54 @@ private fun ScheduleRunsSection(
                     Text(stringResource(R.string.lyfclaw_capability_retry))
                 }
             }
-            if (runsState.runs.isEmpty() && runsState.error == null && !runsState.loading) {
+            if (runs.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ScheduleFilterChip(
+                        label = stringResource(R.string.lyfclaw_schedule_filter_all, runCounts.getValue(ScheduleRunFilter.All)),
+                        selected = runFilter == ScheduleRunFilter.All,
+                        onClick = { runFilterName = ScheduleRunFilter.All.name },
+                    )
+                    ScheduleFilterChip(
+                        label = stringResource(
+                            R.string.lyfclaw_schedule_run_filter_success,
+                            runCounts.getValue(ScheduleRunFilter.Success),
+                        ),
+                        selected = runFilter == ScheduleRunFilter.Success,
+                        onClick = { runFilterName = ScheduleRunFilter.Success.name },
+                    )
+                    ScheduleFilterChip(
+                        label = stringResource(
+                            R.string.lyfclaw_schedule_run_filter_problem,
+                            runCounts.getValue(ScheduleRunFilter.Problem),
+                        ),
+                        selected = runFilter == ScheduleRunFilter.Problem,
+                        onClick = { runFilterName = ScheduleRunFilter.Problem.name },
+                    )
+                    ScheduleFilterChip(
+                        label = stringResource(
+                            R.string.lyfclaw_schedule_run_filter_running,
+                            runCounts.getValue(ScheduleRunFilter.Running),
+                        ),
+                        selected = runFilter == ScheduleRunFilter.Running,
+                        onClick = { runFilterName = ScheduleRunFilter.Running.name },
+                    )
+                }
+            }
+            if (runs.isEmpty() && runsState.error == null && !runsState.loading) {
                 Text(
                     text = stringResource(R.string.lyfclaw_schedule_runs_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            runsState.runs.forEach { run ->
+            if (runs.isNotEmpty() && filteredRuns.isEmpty() && runsState.error == null && !runsState.loading) {
+                Text(
+                    text = stringResource(R.string.lyfclaw_schedule_runs_filter_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            filteredRuns.forEach { run ->
                 ScheduleRunRow(run = run)
             }
         }
@@ -634,17 +780,21 @@ private fun ScheduleRunRow(run: LyfclawScheduleRun) {
     } else {
         stringResource(R.string.lyfclaw_schedule_run_time_range, started, finished)
     }
-    val status = run.status.orEmpty()
+    val status = scheduleRunStatus(run.status)
     val statusLabel = when (status) {
-        "success" -> stringResource(R.string.lyfclaw_schedule_run_status_success)
-        "delivered" -> stringResource(R.string.lyfclaw_schedule_run_status_delivered)
-        "running" -> stringResource(R.string.lyfclaw_schedule_run_status_running)
-        else -> status.ifBlank { SCHEDULE_EMPTY_VALUE }
+        ScheduleRunStatus.Success -> stringResource(R.string.lyfclaw_schedule_run_status_success)
+        ScheduleRunStatus.Running -> stringResource(R.string.lyfclaw_schedule_run_status_running)
+        ScheduleRunStatus.Failed -> stringResource(R.string.lyfclaw_schedule_run_status_failed)
+        ScheduleRunStatus.Abandoned -> stringResource(R.string.lyfclaw_schedule_run_status_abandoned)
+        ScheduleRunStatus.Unknown -> run.status?.trim().orEmpty().ifBlank { SCHEDULE_EMPTY_VALUE }
     }
     val statusColor = when (status) {
-        "success", "delivered" -> MaterialTheme.colorScheme.primary
-        "running" -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.error
+        ScheduleRunStatus.Success -> MaterialTheme.colorScheme.primary
+        ScheduleRunStatus.Running -> MaterialTheme.colorScheme.tertiary
+        ScheduleRunStatus.Failed,
+        ScheduleRunStatus.Abandoned,
+        -> MaterialTheme.colorScheme.error
+        ScheduleRunStatus.Unknown -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Column(

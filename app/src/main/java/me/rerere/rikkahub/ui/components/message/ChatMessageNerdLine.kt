@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import kotlinx.datetime.toJavaLocalDateTime
 import me.rerere.ai.core.TokenUsage
 import me.rerere.ai.ui.UIMessage
 import me.rerere.hugeicons.HugeIcons
@@ -53,7 +52,6 @@ import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.utils.formatNumber
 import me.rerere.rikkahub.utils.toFixed
 import java.text.NumberFormat
-import java.time.Duration
 
 /**
  * 显示消息的技术统计信息（如 token 使用量），点击查看详情
@@ -71,7 +69,7 @@ fun ChatMessageNerdLine(
     val usage = message.usage
     if (!settings.displaySetting.showTokenUsage || usage == null) return
 
-    val stats = remember(message) { message.nerdStats(usage) }
+    val stats = remember(message) { message.messageUsageStats() } ?: return
     // 消息里的模型快照不带上下文窗口，只能从设置里按 ID 找；模型被删了就不显示窗口大小
     val contextLength = remember(settings.providers, message.modelId) {
         settings.findModelById(message.modelId)?.contextLength?.takeIf { it > 0 }
@@ -131,7 +129,7 @@ fun ChatMessageNerdLine(
 }
 
 @Composable
-private fun UsageDetails(stats: NerdStats, contextLength: Int?) {
+private fun UsageDetails(stats: MessageUsageStats, contextLength: Int?) {
     Column(
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier.padding(vertical = 4.dp),
@@ -289,34 +287,6 @@ fun StatsItem(
         icon()
         content()
     }
-}
-
-private data class NerdStats(
-    val total: TokenUsage,
-    val lastUsage: TokenUsage,
-    val steps: Int,
-    val contextTokens: Int,
-    val durationMillis: Long?,
-    val tps: Float?,
-)
-
-private fun UIMessage.nerdStats(usage: TokenUsage): NerdStats {
-    val last = lastRequestUsage() ?: usage
-    // 旧消息没有记录生成耗时，退回用创建到完成的总时长估算
-    val durationMillis = finishedAt?.let { finishedAt ->
-        generationTimeMs ?: Duration.between(
-            createdAt.toJavaLocalDateTime(),
-            finishedAt.toJavaLocalDateTime()
-        ).toMillis()
-    }?.takeIf { it > 0 }
-    return NerdStats(
-        total = usage,
-        lastUsage = last,
-        steps = stepCount ?: 1,
-        contextTokens = last.promptTokens + last.completionTokens,
-        durationMillis = durationMillis,
-        tps = durationMillis?.let { usage.completionTokens.toFloat() / it * 1000 },
-    )
 }
 
 private fun Int.exact(): String = NumberFormat.getIntegerInstance().format(this)

@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -33,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import kotlinx.coroutines.delay
@@ -56,8 +60,10 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.utils.copyMessageToClipboard
+import me.rerere.rikkahub.utils.formatNumber
 import me.rerere.rikkahub.utils.toLocalString
 import me.rerere.rikkahub.utils.toMessageTimeString
+import me.rerere.rikkahub.utils.toFixed
 import me.rerere.ui.components.RikkaConfirmDialog
 
 @Composable
@@ -259,15 +265,90 @@ fun ChatMessageActionsSheet(
                 }
             }
 
-            // Message Info
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                ProvideTextStyle(MaterialTheme.typography.labelSmall) {
-                    Text(message.createdAt.toJavaLocalDateTime().toLocalString())
-                    if (model != null) {
-                        Text(model.displayName)
+            MessageInfoSection(message = message, model = model)
+        }
+    }
+}
+
+@Composable
+private fun MessageInfoSection(message: UIMessage, model: Model?) {
+    val stats = remember(message) { message.messageUsageStats() }
+    val modelName = message.modelSnapshot?.displayName?.takeIf { it.isNotBlank() }
+        ?: model?.displayName?.takeIf { it.isNotBlank() }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.lyfclaw_message_info_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            ProvideTextStyle(MaterialTheme.typography.bodySmall) {
+                MessageInfoRow(
+                    label = stringResource(R.string.lyfclaw_message_info_time),
+                    value = message.createdAt.toJavaLocalDateTime().toLocalString(),
+                )
+                if (modelName != null) {
+                    MessageInfoRow(
+                        label = stringResource(R.string.lyfclaw_message_info_model),
+                        value = modelName,
+                    )
+                }
+                if (stats != null) {
+                    MessageInfoRow(
+                        label = stringResource(R.string.chat_message_usage_step_count),
+                        value = stats.steps.toString(),
+                    )
+                    stats.durationMillis?.let { durationMillis ->
+                        MessageInfoRow(
+                            label = stringResource(R.string.chat_message_usage_duration),
+                            value = "${(durationMillis / 1000f).toFixed(1)}s",
+                        )
                     }
+                    MessageInfoRow(
+                        label = stringResource(R.string.chat_message_usage_context),
+                        value = stats.contextTokens.formatNumber(),
+                    )
+                    MessageInfoRow(
+                        label = stringResource(R.string.chat_message_usage_total_input),
+                        value = stats.total.promptTokens.formatNumber(),
+                    )
+                    if (stats.total.cachedTokens > 0) {
+                        MessageInfoRow(
+                            label = stringResource(R.string.chat_message_usage_total_cached),
+                            value = stats.total.cachedTokens.formatNumber(),
+                        )
+                    }
+                    MessageInfoRow(
+                        label = stringResource(R.string.chat_message_usage_total_output),
+                        value = stats.total.completionTokens.formatNumber(),
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MessageInfoRow(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
