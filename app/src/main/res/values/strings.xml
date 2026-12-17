@@ -1875,6 +1875,8 @@
   <string name="lyfclaw_skills_install_failed">Install failed: %1$s</string>
   <string name="lyfclaw_mcp_empty_title">No MCP servers</string>
   <string name="lyfclaw_mcp_empty_hint">Add an MCP server for this bot.</string>
+  <string name="lyfclaw_mcp_permission_title">Tenant admin required</string>
+  <string name="lyfclaw_mcp_permission_hint">Only tenant owners and admins can manage MCP servers.</string>
   <string name="lyfclaw_mcp_delete_title">Delete MCP server</string>
   <string name="lyfclaw_mcp_delete_message">Delete MCP server \"%1$s\"?</string>
   <string name="lyfclaw_mcp_add_title">Add MCP server</string>

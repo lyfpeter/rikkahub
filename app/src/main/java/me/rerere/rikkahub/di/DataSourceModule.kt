@@ -24,6 +24,7 @@ import me.rerere.rikkahub.data.remote.SponsorAPI
 import me.rerere.rikkahub.data.sync.BackupManager
 import me.rerere.rikkahub.data.sync.S3Sync
 import me.rerere.rikkahub.data.sync.webdav.WebDavSync
+import me.rerere.rikkahub.service.LyfclawAccessService
 import me.rerere.rikkahub.service.LyfclawCapabilitiesClient
 import me.rerere.rikkahub.service.LyfclawChatService
 import me.rerere.rikkahub.service.OutboxManager
@@ -201,6 +202,8 @@ val dataSourceModule = module {
     // AuthClient 从共享 OkHttpClient 派生（继承代理/UA），内部剥 AuthInterceptor
     // 防 refresh 递归——凭据经方法参数显式传递。
     single { LyfclawAuthClient(get()) }
+    // 租户角色单一来源：入口显隐与 MCP 页守卫共用，按 (baseUrl, token) 缓存。
+    single { LyfclawAccessService(get(), get()) }
     // 第二个参数惰性提供：OkHttpClient 构造期要求本拦截器，而本拦截器又需要
     // LyfclawAuthClient（从 OkHttpClient 派生）——直接 get() 会形成构造环，
     // 启动期 eager 实例（FcmTokenManager）解析时栈溢出。

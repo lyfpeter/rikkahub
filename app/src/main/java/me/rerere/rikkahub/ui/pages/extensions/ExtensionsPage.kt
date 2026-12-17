@@ -10,6 +10,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
@@ -23,6 +25,8 @@ import me.rerere.hugeicons.stroke.Puzzle
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.hugeicons.stroke.McpServer
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.service.LyfclawAccessService
+import me.rerere.rikkahub.service.isTenantAdminRole
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
@@ -30,13 +34,27 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
+import org.koin.compose.koinInject
 
 @Composable
 fun ExtensionsPage() {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navController = LocalNavController.current
     // lyfclaw 模式：快捷消息 / 提示词注入是本地概念，后端无对应，隐藏；插件改为走后端。
-    val isLyfclawLoggedIn = LocalSettings.current.isLyfclawLoggedIn
+    val settings = LocalSettings.current
+    val isLyfclawLoggedIn = settings.isLyfclawLoggedIn
+    val accessService = koinInject<LyfclawAccessService>()
+    val canManageLyfclawMcp by produceState(
+        initialValue = !isLyfclawLoggedIn,
+        key1 = settings.lyfclawBaseUrl,
+        key2 = settings.lyfclawToken,
+    ) {
+        value = if (isLyfclawLoggedIn) {
+            isTenantAdminRole(accessService.currentRole())
+        } else {
+            true
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -81,12 +99,15 @@ fun ExtensionsPage() {
                         headlineContent = { Text(stringResource(R.string.extensions_page_agent_skills)) },
                         supportingContent = { Text(stringResource(R.string.extensions_page_agent_skills_desc)) },
                     )
-                    item(
-                        onClick = { navController.navigate(Screen.McpServices) },
-                        leadingContent = { CardGroupIcon(HugeIcons.McpServer, containerColor = containerColor, contentColor = contentColor) },
-                        headlineContent = { Text(stringResource(R.string.extensions_page_mcp_services)) },
-                        supportingContent = { Text(stringResource(R.string.extensions_page_mcp_services_desc)) },
-                    )
+                    // lyfclaw 模式：MCP 由后端托管，仅 owner/admin 可管理；本地模式照旧。
+                    if (!isLyfclawLoggedIn || canManageLyfclawMcp) {
+                        item(
+                            onClick = { navController.navigate(Screen.McpServices) },
+                            leadingContent = { CardGroupIcon(HugeIcons.McpServer, containerColor = containerColor, contentColor = contentColor) },
+                            headlineContent = { Text(stringResource(R.string.extensions_page_mcp_services)) },
+                            supportingContent = { Text(stringResource(R.string.extensions_page_mcp_services_desc)) },
+                        )
+                    }
                     // lyfclaw 模式：插件由后端管理
                     if (isLyfclawLoggedIn) {
                         item(

@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -44,10 +45,12 @@ import me.rerere.hugeicons.stroke.McpServer
 import me.rerere.hugeicons.stroke.Refresh01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.service.LyfclawAccessService
 import me.rerere.rikkahub.service.LyfclawCapabilitiesClient
 import me.rerere.rikkahub.service.LyfclawChatService
 import me.rerere.rikkahub.service.LyfclawMcpServer
 import me.rerere.rikkahub.service.LyfclawMcpState
+import me.rerere.rikkahub.service.isTenantAdminRole
 import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityEmpty
 import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityError
 import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityLoading
@@ -74,6 +77,7 @@ fun LyfclawMcpPage() {
     val busyName by vm.busyName.collectAsStateWithLifecycle()
     val baselineNames by vm.baselineNames.collectAsStateWithLifecycle()
     val limits by vm.limits.collectAsStateWithLifecycle()
+    val canManage by vm.canManage.collectAsStateWithLifecycle()
     val toaster = LocalToaster.current
     var editTarget by remember { mutableStateOf<LyfclawMcpServer?>(null) }
     var showAdd by rememberSaveable { mutableStateOf(false) }
@@ -85,22 +89,26 @@ fun LyfclawMcpPage() {
     val deletedMessage = stringResource(R.string.lyfclaw_mcp_deleted)
     val restoredMessage = stringResource(R.string.lyfclaw_mcp_restored)
     val unknownLabel = stringResource(R.string.lyfclaw_mcp_unknown)
+    val permissionTitle = stringResource(R.string.lyfclaw_mcp_permission_title)
+    val permissionHint = stringResource(R.string.lyfclaw_mcp_permission_hint)
     val activeCount = activeMcpServerCount(servers, disabled)
 
     LyfclawCapabilityScaffold(
         title = stringResource(R.string.home_discover_mcp),
         subtitle = stringResource(R.string.lyfclaw_capability_mcp_subtitle),
         floatingActionButton = {
-            FloatingActionButton(onClick = {
-                if (busyName != null) return@FloatingActionButton
-                if (activeCount >= limits.maxServersPerBot) {
-                    toaster.show(limitMessage)
-                } else {
-                    dialogError = null
-                    showAdd = true
+            if (canManage == true) {
+                FloatingActionButton(onClick = {
+                    if (busyName != null) return@FloatingActionButton
+                    if (activeCount >= limits.maxServersPerBot) {
+                        toaster.show(limitMessage)
+                    } else {
+                        dialogError = null
+                        showAdd = true
+                    }
+                }) {
+                    Icon(HugeIcons.Add01, contentDescription = null)
                 }
-            }) {
-                Icon(HugeIcons.Add01, contentDescription = null)
             }
         },
     ) { innerPadding ->
@@ -110,7 +118,23 @@ fun LyfclawMcpPage() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
-                loading && servers.isEmpty() -> item {
+                canManage == false -> item {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        LyfclawCapabilityEmpty(
+                            title = permissionTitle,
+                            description = permissionHint,
+                            icon = HugeIcons.McpServer,
+                        )
+                        FilledTonalButton(
+                            onClick = vm::refresh,
+                            modifier = Modifier.padding(top = 12.dp),
+                        ) {
+                            Text(stringResource(R.string.lyfclaw_capability_retry))
+                        }
+                    }
+                }
+
+                canManage == null || (loading && servers.isEmpty()) -> item {
                     LyfclawCapabilityLoading(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                     )
@@ -260,7 +284,7 @@ fun LyfclawMcpPage() {
         }
     }
 
-    if (showAdd || editTarget != null) {
+    if (canManage == true && (showAdd || editTarget != null)) {
         val initial = editTarget
         McpServerEditDialog(
             initial = initial,
@@ -293,7 +317,7 @@ fun LyfclawMcpPage() {
 
     val restoring = confirmTarget?.restore == true
     RikkaConfirmDialog(
-        show = confirmTarget != null,
+        show = canManage == true && confirmTarget != null,
         title = stringResource(
             if (restoring) R.string.lyfclaw_mcp_restore_title else R.string.lyfclaw_mcp_delete_title,
         ),
@@ -527,10 +551,13 @@ private fun mcpErrorMessage(error: McpValidationError, limits: McpLimits): Strin
     )
 }
 
+private const val TENANT_ADMIN_REQUIRED = "Tenant admin required"
+
 class LyfclawMcpVM(
     private val settingsStore: SettingsStore,
     private val capabilitiesClient: LyfclawCapabilitiesClient,
     private val chatService: LyfclawChatService,
+    private val accessService: LyfclawAccessService,
 ) : ViewModel() {
 
     private val _servers = MutableStateFlow<List<LyfclawMcpServer>>(emptyList())
@@ -554,6 +581,10 @@ class LyfclawMcpVM(
     private val _busyName = MutableStateFlow<String?>(null)
     val busyName = _busyName.asStateFlow()
 
+    /** null = 角色确认中；false = 非租户管理员；true = 租户管理员。 */
+    private val _canManage = MutableStateFlow<Boolean?>(null)
+    val canManage = _canManage.asStateFlow()
+
     private suspend fun resolveBotLabel(): String? {
         val settings = settingsStore.settingsFlow.value
         settings.lyfclawBotLabel.takeIf { it.isNotBlank() }?.let { return it }
@@ -573,6 +604,17 @@ class LyfclawMcpVM(
         viewModelScope.launch {
             _loading.value = true
             _error.value = null
+            _canManage.value = null
+            if (!isTenantAdminRole(accessService.currentRole(force = true))) {
+                // 非管理员：fail-closed，不发起任何 /api/tenant/mcp/* 请求。
+                _servers.value = emptyList()
+                _disabledNames.value = emptyList()
+                _baselineNames.value = emptyList()
+                _canManage.value = false
+                _loading.value = false
+                return@launch
+            }
+            _canManage.value = true
             runCatching {
                 fetchState()
             }.onSuccess { state ->
@@ -586,6 +628,10 @@ class LyfclawMcpVM(
     }
 
     fun setEnabled(server: LyfclawMcpServer, enabled: Boolean, onResult: (String?) -> Unit) {
+        if (_canManage.value != true) {
+            onResult(TENANT_ADMIN_REQUIRED)
+            return
+        }
         if (server.source != MCP_SOURCE_PLATFORM) {
             onResult("Only platform baseline servers can be enabled or disabled")
             return
@@ -625,6 +671,10 @@ class LyfclawMcpVM(
         originalName: String?,
         onResult: (String?) -> Unit,
     ) {
+        if (_canManage.value != true) {
+            onResult(TENANT_ADMIN_REQUIRED)
+            return
+        }
         if (_busyName.value != null) return
         val validation = validateMcpForm(
             form = form,
@@ -670,6 +720,10 @@ class LyfclawMcpVM(
     }
 
     fun removeServer(server: LyfclawMcpServer, onResult: (String?) -> Unit) {
+        if (_canManage.value != true) {
+            onResult(TENANT_ADMIN_REQUIRED)
+            return
+        }
         if (_busyName.value != null) return
         _busyName.value = server.name
         viewModelScope.launch {

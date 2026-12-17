@@ -39,6 +39,8 @@ data class LyfclawUserInfo(
     val principal_id: String? = null,
     val scope: String = "",
     val authenticated: Boolean = false,
+    val tenant_id: String? = null,
+    val role: String = "",
 )
 
 @Serializable

@@ -65,7 +65,9 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.service.LyfclawAccessService
 import me.rerere.rikkahub.service.LyfclawBot
+import me.rerere.rikkahub.service.isTenantAdminRole
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
@@ -77,6 +79,7 @@ import me.rerere.rikkahub.ui.pages.chat.groupConversationTitle
 import me.rerere.rikkahub.ui.pages.setting.SettingPage
 import me.rerere.ui.toast.ToastType
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 
 private enum class HomeTab(val labelRes: Int, val icon: ImageVector) {
@@ -574,10 +577,25 @@ private fun ContactsTab(vm: HomeVM) {
 private fun DiscoverTab() {
     val navController = LocalNavController.current
     val settings by settingsState()
+    val accessService = koinInject<LyfclawAccessService>()
+    val canManageLyfclawMcp by produceState(
+        initialValue = !settings.isLyfclawLoggedIn,
+        key1 = settings.lyfclawBaseUrl,
+        key2 = settings.lyfclawToken,
+    ) {
+        value = if (settings.isLyfclawLoggedIn) {
+            isTenantAdminRole(accessService.currentRole())
+        } else {
+            true
+        }
+    }
     val entries = buildList {
         if (settings.isLyfclawLoggedIn) {
             add(DiscoverEntry(stringResource(R.string.home_discover_skills), Screen.Skills))
-            add(DiscoverEntry(stringResource(R.string.home_discover_mcp), Screen.McpServices))
+            // MCP 由后端托管，仅租户 owner/admin 可管理；member 隐藏入口。
+            if (canManageLyfclawMcp) {
+                add(DiscoverEntry(stringResource(R.string.home_discover_mcp), Screen.McpServices))
+            }
             add(DiscoverEntry(stringResource(R.string.home_discover_plugins), Screen.Plugins))
             add(DiscoverEntry(stringResource(R.string.home_discover_automations), Screen.LyfclawSchedule))
             add(DiscoverEntry(stringResource(R.string.home_discover_usage), Screen.Stats))

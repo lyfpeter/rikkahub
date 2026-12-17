@@ -1870,6 +1870,8 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="lyfclaw_skills_install_failed">安装失败：%1$s</string>
   <string name="lyfclaw_mcp_empty_title">没有 MCP 服务</string>
   <string name="lyfclaw_mcp_empty_hint">为该 Bot 添加一个 MCP 服务。</string>
+  <string name="lyfclaw_mcp_permission_title">需要租户管理员权限</string>
+  <string name="lyfclaw_mcp_permission_hint">只有租户所有者或管理员可以管理 MCP 服务。</string>
   <string name="lyfclaw_mcp_delete_title">删除 MCP 服务</string>
   <string name="lyfclaw_mcp_delete_message">确定删除 MCP 服务「%1$s」？</string>
   <string name="lyfclaw_mcp_add_title">添加 MCP 服务</string>
