@@ -19,13 +19,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,17 +34,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.Calendar03
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Edit02
 import me.rerere.hugeicons.stroke.History
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.service.LyfclawChatService
 import me.rerere.rikkahub.service.LyfclawScheduleRun
 import me.rerere.rikkahub.service.LyfclawScheduleTask
+import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityEmpty
+import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityLoading
+import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityScaffold
 import org.koin.compose.koinInject
 import java.time.Instant
 import java.time.ZoneId
@@ -88,37 +91,26 @@ fun LyfclawSchedulePage(
         value = runCatching { lyfclawChatService.listScheduleTasks() }.getOrNull()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("定时任务") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(HugeIcons.ArrowLeft01, "Back") }
-                },
-                actions = {
-                    IconButton(onClick = { showCreate = true }) {
-                        Icon(HugeIcons.Add01, "新建定时任务")
-                    }
-                },
-            )
+    LyfclawCapabilityScaffold(
+        title = stringResource(R.string.home_discover_automations),
+        subtitle = stringResource(R.string.lyfclaw_capability_automations_subtitle),
+        onBack = onBack,
+        actions = {
+            IconButton(onClick = { showCreate = true }) {
+                Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.add))
+            }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { padding ->
         when {
-            tasks == null -> Column(
+            tasks == null -> LyfclawCapabilityLoading(
                 modifier = Modifier.fillMaxSize().padding(padding),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) { CircularProgressIndicator() }
-            tasks!!.isEmpty() -> Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-            ) {
-                Text(
-                    "暂无定时任务。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            )
+            tasks!!.isEmpty() -> LyfclawCapabilityEmpty(
+                icon = HugeIcons.Calendar03,
+                title = stringResource(R.string.lyfclaw_capability_automations_empty_title),
+                modifier = Modifier.fillMaxSize().padding(padding),
+            )
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
             ) {

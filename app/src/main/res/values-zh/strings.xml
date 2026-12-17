@@ -1890,4 +1890,15 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="home_discover_workspace">工作区</string>
   <string name="home_discover_usage">使用量</string>
   <string name="home_discover_docs">文档</string>
+  <string name="lyfclaw_capability_skills_subtitle">管理当前 Bot 的技能</string>
+  <string name="lyfclaw_capability_mcp_subtitle">管理当前 Bot 的 MCP Server</string>
+  <string name="lyfclaw_capability_plugins_subtitle">管理当前 Bot 的插件</string>
+  <string name="lyfclaw_capability_automations_subtitle">定时任务、运行历史与设置</string>
+  <string name="lyfclaw_capability_usage_subtitle">租户 Token 用量与配额</string>
+  <string name="lyfclaw_capability_docs_subtitle">仓库文档浏览</string>
+  <string name="lyfclaw_capability_error_title">加载失败</string>
+  <string name="lyfclaw_capability_retry">重试</string>
+  <string name="lyfclaw_capability_automations_empty_title">暂无定时任务</string>
+  <string name="lyfclaw_capability_docs_empty_title">暂无文档</string>
+  <string name="lyfclaw_capability_docs_empty_description">代码仓 docs 中的文档会显示在这里。</string>
 </resources>

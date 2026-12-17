@@ -64,6 +64,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.UsageSource
 import me.rerere.rikkahub.data.db.dao.SourceUsage
 import me.rerere.rikkahub.service.LyfclawUsageSummary
+import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityTopBar
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
@@ -102,12 +103,20 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.stats_page_title)) },
-                navigationIcon = { BackButton() },
-                scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
-            )
+            if (isLyfclawLoggedIn) {
+                LyfclawCapabilityTopBar(
+                    title = stringResource(R.string.home_discover_usage),
+                    subtitle = stringResource(R.string.lyfclaw_capability_usage_subtitle),
+                    scrollBehavior = scrollBehavior,
+                )
+            } else {
+                LargeFlexibleTopAppBar(
+                    title = { Text(stringResource(R.string.stats_page_title)) },
+                    navigationIcon = { BackButton() },
+                    scrollBehavior = scrollBehavior,
+                    colors = CustomColors.topBarColors,
+                )
+            }
         },
         containerColor = CustomColors.topBarColors.containerColor,
     ) { padding ->

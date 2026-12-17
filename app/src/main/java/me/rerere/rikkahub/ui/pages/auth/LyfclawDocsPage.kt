@@ -12,29 +12,29 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.ArrowLeft01
+import me.rerere.hugeicons.stroke.Book03
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.service.LyfclawChatService
+import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityEmpty
+import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityLoading
+import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityScaffold
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import org.koin.compose.koinInject
 
 /**
- * 「点子」——仓库 docs/ 文档查看（只读）。
+ * Docs —— 仓库 docs/ 文档查看（只读）。
  *
  * 数据源 `GET /api/tenant/docs`（列表）+ `/api/tenant/docs/{name}`（内容），
  * 与 web 管理台 DocsPage 同一实现体（docs_browser），普通登录用户可读。
@@ -64,28 +64,11 @@ fun LyfclawDocsPage(
             .getOrElse { "读取失败: ${it.message}" }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("点子", style = MaterialTheme.typography.titleMedium)
-                        val sub = readingName ?: "代码仓 docs 文档"
-                        Text(
-                            sub, style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (readingName != null) readingName = null else onBack()
-                    }) {
-                        Icon(HugeIcons.ArrowLeft01, "Back")
-                    }
-                },
-            )
+    LyfclawCapabilityScaffold(
+        title = stringResource(R.string.home_discover_docs),
+        subtitle = readingName ?: stringResource(R.string.lyfclaw_capability_docs_subtitle),
+        onBack = {
+            if (readingName != null) readingName = null else onBack()
         },
     ) { padding ->
         when {
@@ -102,25 +85,15 @@ fun LyfclawDocsPage(
                     MarkdownBlock(content = content.orEmpty())
                 }
             }
-            docs == null -> Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) { CircularProgressIndicator() }
-            docs!!.isEmpty() -> Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(24.dp),
-            ) {
-                Text(
-                    "（暂无文档或服务端尚未更新 docs 接口）",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            docs == null -> LyfclawCapabilityLoading(
+                modifier = Modifier.fillMaxSize().padding(padding),
+            )
+            docs!!.isEmpty() -> LyfclawCapabilityEmpty(
+                icon = HugeIcons.Book03,
+                title = stringResource(R.string.lyfclaw_capability_docs_empty_title),
+                description = stringResource(R.string.lyfclaw_capability_docs_empty_description),
+                modifier = Modifier.fillMaxSize().padding(padding),
+            )
             else -> LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()

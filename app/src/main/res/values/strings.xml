@@ -1889,6 +1889,17 @@
   <string name="home_discover_workspace">Workspace</string>
   <string name="home_discover_usage">Usage</string>
   <string name="home_discover_docs">Docs</string>
+  <string name="lyfclaw_capability_skills_subtitle">Manage skills for the current bot</string>
+  <string name="lyfclaw_capability_mcp_subtitle">Manage MCP servers for the current bot</string>
+  <string name="lyfclaw_capability_plugins_subtitle">Manage plugins for the current bot</string>
+  <string name="lyfclaw_capability_automations_subtitle">Scheduled tasks, run history and settings</string>
+  <string name="lyfclaw_capability_usage_subtitle">Tenant token usage and quota</string>
+  <string name="lyfclaw_capability_docs_subtitle">Browse repository docs</string>
+  <string name="lyfclaw_capability_error_title">Failed to load</string>
+  <string name="lyfclaw_capability_retry">Retry</string>
+  <string name="lyfclaw_capability_automations_empty_title">No scheduled tasks</string>
+  <string name="lyfclaw_capability_docs_empty_title">No docs found</string>
+  <string name="lyfclaw_capability_docs_empty_description">Repository docs will appear here.</string>
   <string name="lyfclaw_voice_no_audio">No valid audio was recorded</string>
   <string name="lyfclaw_offline_banner">Offline — messages will be sent when back online</string>
   <string name="lyfclaw_group_manage_title">Group Members</string>
