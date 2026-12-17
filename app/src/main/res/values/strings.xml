@@ -1908,6 +1908,11 @@
   <string name="lyfclaw_mcp_error">Operation failed: %1$s</string>
   <string name="lyfclaw_mcp_deleted">Deleted</string>
   <string name="lyfclaw_mcp_restored">Restored</string>
+  <string name="lyfclaw_mcp_recommended_title">Recommended services</string>
+  <string name="lyfclaw_mcp_recommended_entry_title">Browse recommended services</string>
+  <string name="lyfclaw_mcp_recommended_description">Third-party MCP / Skill docs. Follow the docs to configure manually; nothing is installed here.</string>
+  <string name="lyfclaw_mcp_recommended_search_placeholder">Search recommended services</string>
+  <string name="lyfclaw_mcp_recommended_no_result">No matching recommended services</string>
   <string name="lyfclaw_plugins_empty_title">No installed plugins</string>
   <string name="lyfclaw_plugins_empty_hint">This bot has no installed plugins.</string>
   <string name="lyfclaw_plugins_overridden">Overridden for this bot</string>

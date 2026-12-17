@@ -64,15 +64,7 @@ fun McpServicesPage() {
     val context = LocalContext.current
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    val grouped = remember(searchQuery) {
-        McpServiceCatalog.grouped().mapValues { (_, services) ->
-            if (searchQuery.isBlank()) {
-                services
-            } else {
-                services.filter { it.name.contains(searchQuery, ignoreCase = true) }
-            }
-        }.filterValues { it.isNotEmpty() }
-    }
+    val grouped = remember(searchQuery) { McpServiceCatalog.grouped(searchQuery) }
 
     Scaffold(
         topBar = {

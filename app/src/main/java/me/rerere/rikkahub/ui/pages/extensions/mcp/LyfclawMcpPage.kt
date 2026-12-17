@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.McpServer
 import me.rerere.hugeicons.stroke.Refresh01
@@ -81,6 +82,7 @@ fun LyfclawMcpPage() {
     val toaster = LocalToaster.current
     var editTarget by remember { mutableStateOf<LyfclawMcpServer?>(null) }
     var showAdd by rememberSaveable { mutableStateOf(false) }
+    var showRecommended by rememberSaveable { mutableStateOf(false) }
     var confirmTarget by remember { mutableStateOf<McpConfirmTarget?>(null) }
     var dialogError by remember { mutableStateOf<String?>(null) }
 
@@ -281,7 +283,31 @@ fun LyfclawMcpPage() {
                     }
                 }
             }
+
+            if (canManage == true) {
+                item(key = "recommended") {
+                    CardGroup(title = { Text(stringResource(R.string.lyfclaw_mcp_recommended_title)) }) {
+                        item(
+                            onClick = { showRecommended = true },
+                            leadingContent = { CardGroupIcon(HugeIcons.McpServer) },
+                            headlineContent = {
+                                Text(stringResource(R.string.lyfclaw_mcp_recommended_entry_title))
+                            },
+                            supportingContent = {
+                                Text(stringResource(R.string.lyfclaw_mcp_recommended_description))
+                            },
+                            trailingContent = {
+                                Icon(HugeIcons.ArrowRight01, contentDescription = null)
+                            },
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (showRecommended) {
+        McpRecommendedServicesSheet(onDismiss = { showRecommended = false })
     }
 
     if (canManage == true && (showAdd || editTarget != null)) {

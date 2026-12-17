@@ -240,9 +240,17 @@ object McpServiceCatalog {
         ),
     )
 
-    /** 按分类分组返回服务列表，保持 [McpServiceCategory] 枚举顺序 */
-    fun grouped(): Map<McpServiceCategory, List<McpServiceEntry>> =
-        McpServiceCategory.entries.associateWith { cat ->
-            services.filter { it.category == cat }
-        }
+    /**
+     * 按分类分组返回服务列表，保持 [McpServiceCategory] 枚举顺序。
+     *
+     * 传入 [query] 时按名称大小写不敏感过滤，过滤后为空的分类不返回。
+     */
+    fun grouped(query: String = ""): Map<McpServiceCategory, List<McpServiceEntry>> =
+        McpServiceCategory.entries.mapNotNull { category ->
+            val matched = services.filter { service ->
+                service.category == category &&
+                    (query.isBlank() || service.name.contains(query, ignoreCase = true))
+            }
+            matched.takeIf { it.isNotEmpty() }?.let { category to it }
+        }.toMap()
 }

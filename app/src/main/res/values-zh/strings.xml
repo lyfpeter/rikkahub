@@ -1903,6 +1903,11 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="lyfclaw_mcp_error">操作失败：%1$s</string>
   <string name="lyfclaw_mcp_deleted">已删除</string>
   <string name="lyfclaw_mcp_restored">已恢复</string>
+  <string name="lyfclaw_mcp_recommended_title">推荐服务</string>
+  <string name="lyfclaw_mcp_recommended_entry_title">浏览推荐服务</string>
+  <string name="lyfclaw_mcp_recommended_description">第三方 MCP / Skill 文档目录；需按文档手动配置，不代表已安装。</string>
+  <string name="lyfclaw_mcp_recommended_search_placeholder">搜索推荐服务</string>
+  <string name="lyfclaw_mcp_recommended_no_result">没有匹配的推荐服务</string>
   <string name="lyfclaw_plugins_empty_title">暂无已安装插件</string>
   <string name="lyfclaw_plugins_empty_hint">当前 Bot 暂无已安装插件。</string>
   <string name="lyfclaw_plugins_overridden">已为该 Bot 覆盖</string>
