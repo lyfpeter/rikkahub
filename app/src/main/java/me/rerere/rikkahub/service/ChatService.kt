@@ -1660,7 +1660,7 @@ class ChatService(
     private suspend fun loadLyfclawSnapshot(sessionId: String): JsonObject? {
         val svc = lyfclawChatService ?: return null
         val first = withTimeoutOrNull(15_000) {
-            runCatching { svc.subscribeSession(sessionId).first() }.getOrNull()
+            runCatching { svc.subscribeSession(sessionId, source = "backfill").first() }.getOrNull()
         } ?: return null
         return (first as? LyfclawSseEvent.Snapshot)?.payload
     }
@@ -1762,7 +1762,7 @@ class ChatService(
         try {
             // SSE 首帧是全量 snapshot，取到后立即断开
             val firstEvent = withTimeoutOrNull(15_000) {
-                svc.subscribeSession(sessionId).first()
+                svc.subscribeSession(sessionId, source = "backfill").first()
             } ?: return
 
             when (firstEvent) {
@@ -1818,7 +1818,7 @@ class ChatService(
     ) {
         val svc = lyfclawChatService ?: return
         try {
-            svc.subscribeSession(sessionId)
+            svc.subscribeSession(sessionId, source = "background")
                 .retryWhen(lyfclawSseRetry(TAG, "后台推送"))
                 .collect { event ->
                     applyLyfclawPush(conversationId, event)
@@ -1861,7 +1861,7 @@ class ChatService(
                 continue
             }
             try {
-                svc.subscribeSession(sessionId)
+                svc.subscribeSession(sessionId, source = "page")
                     .retryWhen(lyfclawSseRetry(TAG, "推送"))
                     .collect { event -> applyLyfclawPush(conversationId, event) }
             } catch (e: CancellationException) {

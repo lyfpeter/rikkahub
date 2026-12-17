@@ -1062,9 +1062,15 @@ class LyfclawChatService(
      * ——定时任务等主动投递的结果即由此秒级送达。`sessionId` 是 **scoped** 键
      * `bot:<bot_id>:conv:<cid>`（来自 `sendMessage` 的 `meta.session_id`），须 URL 编码。
      *
+     * [source] 是订阅来源标记（page / backfill / background）：随 `X-Lyfclaw-Subscribe-Source`
+     * 头发给服务端，服务端日志据此归因重连风暴来自哪一路（2026-12-17 同步排查）。
+     *
      * 连接结束/失败时流会关闭，重连由调用方（`ChatVM`）用 `retry` 决定。
      */
-    fun subscribeSession(sessionId: String): Flow<LyfclawSseEvent> = flow {
+    fun subscribeSession(
+        sessionId: String,
+        source: String = "page",
+    ): Flow<LyfclawSseEvent> = flow {
         val (baseUrl, token) = requireContext()
         val encoded = java.net.URLEncoder.encode(sessionId, "UTF-8")
 
@@ -1073,6 +1079,7 @@ class LyfclawChatService(
             .get()
             .header("Authorization", "Bearer $token")
             .header("Accept", "text/event-stream")
+            .apply { if (source.isNotBlank()) header("X-Lyfclaw-Subscribe-Source", source) }
             .build()
 
         emitAll(
