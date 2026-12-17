@@ -8,7 +8,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import me.rerere.rikkahub.R
 
-
 object ExtendedFontVariation {
     /**
      * Typographic feature axis for (ROND) variations

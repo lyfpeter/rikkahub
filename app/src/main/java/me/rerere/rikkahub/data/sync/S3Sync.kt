@@ -104,7 +104,6 @@ class S3Sync(
         includeDatabase = S3Config.BackupItem.DATABASE in config.items,
         includeFiles = S3Config.BackupItem.FILES in config.items,
     )
-
 }
 
 data class S3BackupItem(
