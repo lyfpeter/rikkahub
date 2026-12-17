@@ -61,6 +61,7 @@ data class LyfclawMcpServer(
     val url: String = "",
     val command: String = "",
     @SerialName("timeout_seconds") val timeoutSeconds: Int = 0,
+    val source: String = "",
 )
 
 /** `GET /api/tenant/mcp/{bot_label}` 的完整状态。 */
