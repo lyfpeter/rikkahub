@@ -1,8 +1,8 @@
 package me.rerere.rikkahub.ui.pages.auth
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,72 +11,88 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Calendar03
-import me.rerere.hugeicons.stroke.Delete01
-import me.rerere.hugeicons.stroke.Edit02
 import me.rerere.hugeicons.stroke.History
+import me.rerere.hugeicons.stroke.Setting07
 import me.rerere.rikkahub.R
-import me.rerere.rikkahub.service.LyfclawChatService
 import me.rerere.rikkahub.service.LyfclawScheduleRun
 import me.rerere.rikkahub.service.LyfclawScheduleTask
 import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityEmpty
+import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityError
 import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityLoading
 import me.rerere.rikkahub.ui.components.lyfclaw.LyfclawCapabilityScaffold
-import org.koin.compose.koinInject
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import me.rerere.rikkahub.ui.components.ui.CardGroup
+import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
+import me.rerere.rikkahub.utils.plus
+import org.koin.androidx.compose.koinViewModel
+import java.time.DayOfWeek
 
 /**
- * 定时任务面（2026-12-07 三轮对比 P1；R18 补增删改）：列表 + 启停 + run 历史 + 创建/改名/删除。
+ * Automations page: a task list plus a single detail sheet with History/Settings tabs.
  *
- * 移动端保持轻交互：创建只暴露 cron/message/name 三字段（cron 表达式 + 提示词），
- * 复杂字段（skills/delivery_targets/session_policy）仍回 config / web 管理。
+ * All state is owned by [LyfclawScheduleVM]; every write goes through the existing
+ * `/api/tenant/schedule` endpoints and refreshes the list on success. Complex fields
+ * (skills, delivery targets, session policy, scripts) stay in the web console.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LyfclawSchedulePage(
     onBack: () -> Unit,
 ) {
-    val lyfclawChatService: LyfclawChatService = koinInject()
-    val scope = rememberCoroutineScope()
-    var refreshKey by remember { mutableStateOf(0) }
-    var toggling by remember { mutableStateOf<String?>(null) }
-    var runsFor by remember { mutableStateOf<LyfclawScheduleTask?>(null) }
-    var showCreate by remember { mutableStateOf(false) }
-    var renameFor by remember { mutableStateOf<LyfclawScheduleTask?>(null) }
-    var deleteFor by remember { mutableStateOf<LyfclawScheduleTask?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    val vm = koinViewModel<LyfclawScheduleVM>()
+    val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val loading by vm.loading.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
+    val busyTaskId by vm.busyTaskId.collectAsStateWithLifecycle()
+    val busyCreate by vm.busyCreate.collectAsStateWithLifecycle()
+    val selectedTask by vm.selectedTask.collectAsStateWithLifecycle()
+    val runsState by vm.runsState.collectAsStateWithLifecycle()
+
+    var showCreate by rememberSaveable { mutableStateOf(false) }
+    var createError by remember { mutableStateOf<String?>(null) }
+    var deleteTarget by remember { mutableStateOf<LyfclawScheduleTask?>(null) }
+    var disableTarget by remember { mutableStateOf<LyfclawScheduleTask?>(null) }
+    var sheetError by remember { mutableStateOf<String?>(null) }
     var snack by remember { mutableStateOf<String?>(null) }
+
     val snackbarHostState = remember { SnackbarHostState() }
+    val errorFormat = stringResource(R.string.lyfclaw_schedule_error)
+    val createdMessage = stringResource(R.string.lyfclaw_schedule_created)
+    val updatedMessage = stringResource(R.string.lyfclaw_schedule_updated)
+    val deletedMessage = stringResource(R.string.lyfclaw_schedule_delete_done)
 
     LaunchedEffect(snack) {
         val message = snack ?: return@LaunchedEffect
@@ -84,333 +100,821 @@ fun LyfclawSchedulePage(
         snack = null
     }
 
-    val tasks by produceState(
-        initialValue = null as List<LyfclawScheduleTask>?,
-        key1 = refreshKey,
-    ) {
-        value = runCatching { lyfclawChatService.listScheduleTasks() }.getOrNull()
+    val detailTask = selectedTask?.let { selected ->
+        tasks.firstOrNull { it.id == selected.id } ?: selected
     }
+    val detailRuns = runsState?.takeIf { state -> state.taskId == detailTask?.id }
 
     LyfclawCapabilityScaffold(
         title = stringResource(R.string.home_discover_automations),
         subtitle = stringResource(R.string.lyfclaw_capability_automations_subtitle),
         onBack = onBack,
-        actions = {
-            IconButton(onClick = { showCreate = true }) {
-                Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.add))
-            }
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    createError = null
+                    showCreate = true
+                },
+                icon = { Icon(HugeIcons.Add01, contentDescription = null) },
+                text = { Text(stringResource(R.string.lyfclaw_schedule_create)) },
+            )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { padding ->
         when {
-            tasks == null -> LyfclawCapabilityLoading(
+            loading && tasks.isEmpty() && error == null -> LyfclawCapabilityLoading(
                 modifier = Modifier.fillMaxSize().padding(padding),
             )
-            tasks!!.isEmpty() -> LyfclawCapabilityEmpty(
+
+            error != null && tasks.isEmpty() -> LyfclawCapabilityError(
+                message = error.orEmpty(),
+                onRetry = vm::refresh,
+                modifier = Modifier.fillMaxSize().padding(padding),
+            )
+
+            tasks.isEmpty() -> LyfclawCapabilityEmpty(
                 icon = HugeIcons.Calendar03,
                 title = stringResource(R.string.lyfclaw_capability_automations_empty_title),
                 modifier = Modifier.fillMaxSize().padding(padding),
             )
+
             else -> LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = padding + PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(tasks!!, key = { it.id }) { task ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { runsFor = task }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                (task.name ?: "").ifBlank { task.id },
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Text(
-                                "${(task.expr ?: "").ifBlank { task.runAt ?: "" }} · ${task.botLabel ?: ""}" +
-                                    (if ((task.message ?: "").isBlank()) "" else " · ${(task.message ?: "").take(24)}"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                        IconButton(onClick = { renameFor = task }) {
-                            Icon(
-                                HugeIcons.Edit02, "Rename",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        IconButton(onClick = { deleteFor = task }) {
-                            Icon(
-                                HugeIcons.Delete01, "Delete",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        IconButton(onClick = { runsFor = task }) {
-                            Icon(
-                                HugeIcons.History, "Run history",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Switch(
-                            checked = (task.enabled ?: 1) != 0,
-                            enabled = toggling == null,
-                            onCheckedChange = { want ->
-                                toggling = task.id
-                                scope.launch {
-                                    runCatching {
-                                        lyfclawChatService.toggleScheduleTask(task.id, want)
-                                    }.onSuccess { refreshKey++ }
-                                    toggling = null
-                                }
-                            },
+                if (error != null) {
+                    item(key = "load_error") {
+                        LyfclawCapabilityError(
+                            message = error.orEmpty(),
+                            onRetry = vm::refresh,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                }
+                if (loading) {
+                    item(key = "refreshing") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularWavyProgressIndicator(modifier = Modifier.size(18.dp))
+                            Text(
+                                text = stringResource(R.string.lyfclaw_schedule_action_in_progress),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                items(tasks, key = { task -> task.id }) { task ->
+                    ScheduleTaskCard(
+                        task = task,
+                        busy = busyTaskId == task.id,
+                        onClick = {
+                            sheetError = null
+                            vm.selectTask(task)
+                        },
+                        onToggle = { enabled ->
+                            if (enabled) {
+                                vm.toggle(task, true) { failure ->
+                                    failure?.let { snack = errorFormat.format(it) }
+                                }
+                            } else {
+                                disableTarget = task
+                            }
+                        },
+                    )
                 }
             }
         }
     }
 
-    if (runsFor != null) {
-        ScheduleRunsSheet(
-            task = runsFor!!,
-            onDismiss = { runsFor = null },
+    if (detailTask != null) {
+        LyfclawScheduleDetailSheet(
+            task = detailTask,
+            busy = busyTaskId == detailTask.id,
+            runsState = detailRuns,
+            error = sheetError,
+            onDismiss = {
+                if (busyTaskId == null) {
+                    sheetError = null
+                    vm.clearSelection()
+                }
+            },
+            onToggle = { enabled ->
+                if (enabled) {
+                    vm.toggle(detailTask, true) { failure ->
+                        failure?.let { sheetError = errorFormat.format(it) }
+                    }
+                } else {
+                    disableTarget = detailTask
+                }
+            },
+            onRetryRuns = { vm.loadRuns(detailTask.id) },
+            onSave = { edit ->
+                val hasChanges = edit.name != null ||
+                    edit.cronExpr != null ||
+                    edit.runAt != null ||
+                    edit.message != null
+                if (hasChanges) {
+                    sheetError = null
+                    vm.update(
+                        taskId = detailTask.id,
+                        name = edit.name,
+                        cronExpr = edit.cronExpr,
+                        runAt = edit.runAt,
+                        message = edit.message,
+                    ) { failure ->
+                        if (failure == null) {
+                            snack = updatedMessage
+                        } else {
+                            sheetError = errorFormat.format(failure)
+                        }
+                    }
+                }
+            },
+            onDelete = { deleteTarget = detailTask },
         )
     }
 
     if (showCreate) {
+        val initialBotLabel = remember { vm.defaultBotLabel() }
         ScheduleCreateDialog(
-            busy = busy,
-            onDismiss = { showCreate = false },
+            initialBotLabel = initialBotLabel,
+            busy = busyCreate,
+            error = createError,
+            onDismiss = {
+                if (!busyCreate) {
+                    createError = null
+                    showCreate = false
+                }
+            },
             onSubmit = { botLabel, name, cron, message ->
-                busy = true
-                scope.launch {
-                    runCatching {
-                        lyfclawChatService.createScheduleTask(
-                            botLabel = botLabel, name = name, cronExpr = cron, message = message,
-                        )
-                    }.onSuccess {
+                vm.create(botLabel, name, cron, message) { failure ->
+                    if (failure == null) {
+                        createError = null
                         showCreate = false
-                        refreshKey++
-                        snack = "已创建"
-                    }.onFailure { snack = "创建失败：${it.message?.take(80)}" }
-                    busy = false
+                        snack = createdMessage
+                    } else {
+                        createError = errorFormat.format(failure)
+                    }
                 }
             },
         )
     }
 
-    if (renameFor != null) {
-        ScheduleRenameDialog(
-            initial = (renameFor!!.name ?: "").ifBlank { renameFor!!.id },
-            busy = busy,
-            onDismiss = { renameFor = null },
-            onSubmit = { newName ->
-                val task = renameFor!!
-                busy = true
-                scope.launch {
-                    runCatching {
-                        lyfclawChatService.updateScheduleTask(task.id, name = newName)
-                    }.onSuccess {
-                        renameFor = null
-                        refreshKey++
-                        snack = "已重命名"
-                    }.onFailure { snack = "重命名失败：${it.message?.take(80)}" }
-                    busy = false
-                }
-            },
-        )
-    }
-
-    if (deleteFor != null) {
-        val task = deleteFor!!
+    if (disableTarget != null) {
+        val target = disableTarget!!
         AlertDialog(
-            onDismissRequest = { deleteFor = null },
-            title = { Text("删除定时任务") },
-            text = { Text("删除「${(task.name ?: "").ifBlank { task.id }}」？不可恢复。") },
+            onDismissRequest = { disableTarget = null },
+            title = { Text(stringResource(R.string.lyfclaw_schedule_disable_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.lyfclaw_schedule_disable_text,
+                        scheduleDisplayName(target),
+                    ),
+                )
+            },
             confirmButton = {
                 TextButton(
-                    enabled = !busy,
+                    enabled = busyTaskId == null,
                     onClick = {
-                        busy = true
-                        scope.launch {
-                            runCatching { lyfclawChatService.removeScheduleTask(task.id) }
-                                .onSuccess {
-                                    deleteFor = null
-                                    refreshKey++
-                                    snack = "已删除"
-                                }
-                                .onFailure { snack = "删除失败：${it.message?.take(80)}" }
-                            busy = false
+                        vm.toggle(target, false) { failure ->
+                            failure?.let { sheetError = errorFormat.format(it) }
+                        }
+                        disableTarget = null
+                    },
+                ) {
+                    Text(stringResource(R.string.lyfclaw_schedule_disable_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { disableTarget = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (deleteTarget != null) {
+        val target = deleteTarget!!
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.lyfclaw_schedule_delete_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.lyfclaw_schedule_delete_text,
+                        scheduleDisplayName(target),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = busyTaskId == null,
+                    onClick = {
+                        vm.remove(target) { failure ->
+                            if (failure == null) {
+                                sheetError = null
+                                snack = deletedMessage
+                            } else {
+                                sheetError = errorFormat.format(failure)
+                            }
+                            deleteTarget = null
                         }
                     },
-                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                ) {
+                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                }
             },
-            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text("取消") } },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
         )
     }
 }
 
-/** 创建任务（极简三字段：bot / cron+提示词 / 名称）。 */
 @Composable
-private fun ScheduleCreateDialog(
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onSubmit: (botLabel: String, name: String, cron: String, message: String) -> Unit,
-) {
-    val lyfclawChatService: LyfclawChatService = koinInject()
-    val settingsStore: me.rerere.rikkahub.data.datastore.SettingsStore = koinInject()
-    val defaultBot = settingsStore.settingsFlow.value.lyfclawBotLabel
-    var botLabel by remember { mutableStateOf(defaultBot) }
-    var name by remember { mutableStateOf("") }
-    var cron by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
+private fun scheduleDisplayName(task: LyfclawScheduleTask): String {
+    val unnamed = stringResource(R.string.lyfclaw_schedule_unnamed)
+    return task.name?.takeIf { it.isNotBlank() } ?: task.id.ifBlank { unnamed }
+}
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("新建定时任务") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = botLabel, onValueChange = { botLabel = it },
-                    label = { Text("Bot") },
-                    singleLine = true,
+@Composable
+private fun ScheduleTaskCard(
+    task: LyfclawScheduleTask,
+    busy: Boolean,
+    onClick: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+) {
+    val enabled = isScheduleEnabled(task)
+    CardGroup {
+        item(
+            onClick = onClick,
+            leadingContent = { CardGroupIcon(HugeIcons.Calendar03) },
+            headlineContent = {
+                Text(
+                    text = scheduleDisplayName(task),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it },
-                    label = { Text("名称（可选）") }, singleLine = true,
-                )
-                OutlinedTextField(
-                    value = cron, onValueChange = { cron = it },
-                    label = { Text("cron 表达式（如 0 9 * * *）") }, singleLine = true,
-                )
-                OutlinedTextField(
-                    value = message, onValueChange = { message = it },
-                    label = { Text("到点提示词") }, minLines = 2,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !busy && botLabel.isNotBlank() && cron.isNotBlank() && message.isNotBlank(),
-                onClick = { onSubmit(botLabel.trim(), name.trim(), cron.trim(), message.trim()) },
-            ) { Text("创建") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+            },
+            supportingContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = scheduleText(describeSchedule(task)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.lyfclaw_schedule_next_run,
+                            nextRunLabel(task.nextRun),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            trailingContent = {
+                if (busy) {
+                    CircularWavyProgressIndicator(modifier = Modifier.size(20.dp))
+                } else {
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = onToggle,
+                    )
+                }
+            },
+        )
+    }
+}
+
+internal data class ScheduleEdit(
+    val name: String?,
+    val cronExpr: String?,
+    val runAt: String?,
+    val message: String?,
+)
+
+/**
+ * Build the update delta for Settings.
+ *
+ * A changed name is sent even when empty so the user can clear it. When only the message changes
+ * we also carry the current name: the update endpoint otherwise falls back to the message prefix,
+ * which would silently rename an explicitly named task.
+ */
+internal fun buildScheduleEdit(
+    task: LyfclawScheduleTask,
+    isRunAt: Boolean,
+    nameValue: String,
+    scheduleValue: String,
+    messageValue: String,
+): ScheduleEdit {
+    val name = nameValue.trim()
+    val schedule = scheduleValue.trim()
+    val message = messageValue.trim()
+    val originalName = task.name.orEmpty()
+    val originalSchedule = if (isRunAt) task.runAt.orEmpty() else task.expr.orEmpty()
+    val messageChanged = message != task.message.orEmpty()
+    return ScheduleEdit(
+        name = name.takeIf { it != originalName || messageChanged },
+        cronExpr = if (!isRunAt) schedule.takeIf { it != originalSchedule } else null,
+        runAt = if (isRunAt) schedule.takeIf { it != originalSchedule } else null,
+        message = message.takeIf { messageChanged },
     )
 }
 
-/** 重命名任务（单字段）。 */
-@Composable
-private fun ScheduleRenameDialog(
-    initial: String,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit,
-) {
-    var name by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("重命名任务") },
-        text = {
-            OutlinedTextField(
-                value = name, onValueChange = { name = it },
-                label = { Text("名称") }, singleLine = true,
-            )
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !busy && name.isNotBlank(),
-                onClick = { onSubmit(name.trim()) },
-            ) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
-}
-
-/** 单任务 run 历史（最近 20 条）：状态 + 起止时间 + 结果摘要。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScheduleRunsSheet(
+private fun LyfclawScheduleDetailSheet(
     task: LyfclawScheduleTask,
+    busy: Boolean,
+    runsState: ScheduleRunsState?,
+    error: String?,
     onDismiss: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+    onRetryRuns: () -> Unit,
+    onSave: (ScheduleEdit) -> Unit,
+    onDelete: () -> Unit,
 ) {
-    val lyfclawChatService: LyfclawChatService = koinInject()
-    val runs by produceState(initialValue = null as List<LyfclawScheduleRun>?, key1 = task.id) {
-        value = runCatching { lyfclawChatService.listScheduleRuns(task.id, limit = 20) }
-            .getOrDefault(emptyList())
-    }
-    val fmt = remember {
-        DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
-    }
+    val enabled = isScheduleEnabled(task)
+    val isRunAt = !task.runAt.isNullOrBlank() || task.taskType == "run_at"
+    val description = describeSchedule(task)
+    var tab by rememberSaveable { mutableStateOf(0) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "运行记录 · ${(task.name ?: "").ifBlank { task.id }}",
-                style = MaterialTheme.typography.titleMedium,
-            )
-            when {
-                runs == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                runs!!.isEmpty() -> runSheetEmpty()
-                else -> runs!!.forEach { run ->
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                when (run.status) {
-                                    "success", "delivered" -> "✓ ${run.status}"
-                                    "running" -> "… running"
-                                    else -> "✕ ${run.status}"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = when (run.status) {
-                                    "success", "delivered" -> MaterialTheme.colorScheme.primary
-                                    "running" -> MaterialTheme.colorScheme.tertiary
-                                    else -> MaterialTheme.colorScheme.error
-                                },
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                fmtT(fmt, run.startedAt ?: 0.0),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        (run.result ?: "").takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                it.take(120),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                            )
-                        }
-                    }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = scheduleDisplayName(task),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (busy) {
+                    CircularWavyProgressIndicator(modifier = Modifier.size(20.dp))
+                } else {
+                    Switch(checked = enabled, onCheckedChange = onToggle)
                 }
+            }
+
+            if (error != null) {
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            PrimaryTabRow(selectedTabIndex = tab) {
+                Tab(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    text = { Text(stringResource(R.string.lyfclaw_schedule_tab_history)) },
+                    icon = { Icon(HugeIcons.History, contentDescription = null) },
+                )
+                Tab(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    text = { Text(stringResource(R.string.lyfclaw_schedule_tab_settings)) },
+                    icon = { Icon(HugeIcons.Setting07, contentDescription = null) },
+                )
+            }
+
+            if (tab == 0) {
+                ScheduleHistoryTab(
+                    task = task,
+                    description = description,
+                    runsState = runsState,
+                    onRetryRuns = onRetryRuns,
+                )
+            } else {
+                ScheduleSettingsTab(
+                    task = task,
+                    isRunAt = isRunAt,
+                    busy = busy,
+                    onSave = onSave,
+                )
+            }
+
+            TextButton(
+                onClick = onDelete,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.delete),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun runSheetEmpty() {
-    Text(
-        "还没有运行记录",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun ScheduleHistoryTab(
+    task: LyfclawScheduleTask,
+    description: ScheduleDescription,
+    runsState: ScheduleRunsState?,
+    onRetryRuns: () -> Unit,
+) {
+    val dash = SCHEDULE_EMPTY_VALUE
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        DetailRow(
+            label = stringResource(R.string.lyfclaw_schedule_detail_message),
+            value = task.message?.takeIf { it.isNotBlank() } ?: dash,
+        )
+        DetailRow(
+            label = stringResource(R.string.lyfclaw_schedule_detail_schedule),
+            value = scheduleText(description),
+        )
+        DetailRow(
+            label = stringResource(R.string.lyfclaw_schedule_detail_next_run),
+            value = nextRunLabel(task.nextRun),
+        )
+        DetailRow(
+            label = stringResource(R.string.lyfclaw_schedule_detail_bot),
+            value = task.botLabel?.takeIf { it.isNotBlank() } ?: dash,
+        )
+        DetailRow(
+            label = stringResource(R.string.lyfclaw_schedule_detail_task_id),
+            value = task.id.ifBlank { dash },
+        )
+        Text(
+            text = stringResource(R.string.lyfclaw_schedule_runs_title),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        ScheduleRunsSection(runsState = runsState, onRetryRuns = onRetryRuns)
+    }
+}
+
+@Composable
+private fun ScheduleRunsSection(
+    runsState: ScheduleRunsState?,
+    onRetryRuns: () -> Unit,
+) {
+    when {
+        runsState == null || (runsState.loading && runsState.runs.isEmpty()) -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularWavyProgressIndicator(modifier = Modifier.size(18.dp))
+                Text(
+                    text = stringResource(R.string.lyfclaw_schedule_action_in_progress),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        else -> {
+            if (runsState.loading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularWavyProgressIndicator(modifier = Modifier.size(16.dp))
+                    Text(
+                        text = stringResource(R.string.lyfclaw_schedule_action_in_progress),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (runsState.error != null) {
+                Text(
+                    text = stringResource(R.string.lyfclaw_schedule_runs_error, runsState.error),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = onRetryRuns) {
+                    Text(stringResource(R.string.lyfclaw_capability_retry))
+                }
+            }
+            if (runsState.runs.isEmpty() && runsState.error == null && !runsState.loading) {
+                Text(
+                    text = stringResource(R.string.lyfclaw_schedule_runs_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            runsState.runs.forEach { run ->
+                ScheduleRunRow(run = run)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleRunRow(run: LyfclawScheduleRun) {
+    val started = formatScheduleTime(run.startedAt)
+    val finished = formatScheduleTime(run.finishedAt)
+    val timeText = if (finished == SCHEDULE_EMPTY_VALUE) {
+        started
+    } else {
+        stringResource(R.string.lyfclaw_schedule_run_time_range, started, finished)
+    }
+    val status = run.status.orEmpty()
+    val statusLabel = when (status) {
+        "success" -> stringResource(R.string.lyfclaw_schedule_run_status_success)
+        "delivered" -> stringResource(R.string.lyfclaw_schedule_run_status_delivered)
+        "running" -> stringResource(R.string.lyfclaw_schedule_run_status_running)
+        else -> status.ifBlank { SCHEDULE_EMPTY_VALUE }
+    }
+    val statusColor = when (status) {
+        "success", "delivered" -> MaterialTheme.colorScheme.primary
+        "running" -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.error
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = statusLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = statusColor,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = timeText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        run.result?.takeIf { it.isNotBlank() }?.let { result ->
+            Text(
+                text = result.take(120),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScheduleSettingsTab(
+    task: LyfclawScheduleTask,
+    isRunAt: Boolean,
+    busy: Boolean,
+    onSave: (ScheduleEdit) -> Unit,
+) {
+    var name by remember(task.id) { mutableStateOf(task.name.orEmpty()) }
+    var scheduleValue by remember(task.id) {
+        mutableStateOf(if (isRunAt) task.runAt.orEmpty() else task.expr.orEmpty())
+    }
+    var message by remember(task.id) { mutableStateOf(task.message.orEmpty()) }
+
+    val valid = scheduleValue.isNotBlank() && message.isNotBlank() && !busy
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.lyfclaw_schedule_settings_name)) },
+            singleLine = true,
+            enabled = !busy,
+        )
+        OutlinedTextField(
+            value = scheduleValue,
+            onValueChange = { scheduleValue = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = {
+                Text(
+                    stringResource(
+                        if (isRunAt) {
+                            R.string.lyfclaw_schedule_settings_run_at
+                        } else {
+                            R.string.lyfclaw_schedule_settings_cron
+                        },
+                    ),
+                )
+            },
+            singleLine = true,
+            enabled = !busy,
+        )
+        OutlinedTextField(
+            value = message,
+            onValueChange = { message = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.lyfclaw_schedule_settings_message)) },
+            minLines = 3,
+            enabled = !busy,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            Text(
+                text = stringResource(R.string.lyfclaw_schedule_settings_hint),
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (!valid && !busy && (scheduleValue.isNotBlank() || message.isNotBlank() || name.isNotBlank())) {
+            Text(
+                text = stringResource(R.string.lyfclaw_schedule_settings_validation),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        FilledTonalButton(
+            onClick = {
+                onSave(buildScheduleEdit(task, isRunAt, name, scheduleValue, message))
+            },
+            enabled = valid,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.save))
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(0.35f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            modifier = Modifier.weight(0.65f),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun ScheduleCreateDialog(
+    initialBotLabel: String,
+    busy: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (botLabel: String, name: String, cron: String, message: String) -> Unit,
+) {
+    var botLabel by remember { mutableStateOf(initialBotLabel) }
+    var name by remember { mutableStateOf("") }
+    var cron by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+
+    val valid = botLabel.isNotBlank() && cron.isNotBlank() && message.isNotBlank() && !busy
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(stringResource(R.string.lyfclaw_schedule_create_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = botLabel,
+                    onValueChange = { botLabel = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.lyfclaw_schedule_create_bot)) },
+                    singleLine = true,
+                    enabled = !busy,
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.lyfclaw_schedule_create_name)) },
+                    singleLine = true,
+                    enabled = !busy,
+                )
+                OutlinedTextField(
+                    value = cron,
+                    onValueChange = { cron = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.lyfclaw_schedule_create_cron)) },
+                    singleLine = true,
+                    enabled = !busy,
+                )
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.lyfclaw_schedule_create_message)) },
+                    minLines = 2,
+                    enabled = !busy,
+                )
+                if (error != null) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (busy) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularWavyProgressIndicator(modifier = Modifier.size(18.dp))
+                        Text(
+                            text = stringResource(R.string.lyfclaw_schedule_action_in_progress),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = {
+                    onSubmit(
+                        botLabel.trim(),
+                        name.trim(),
+                        cron.trim(),
+                        message.trim(),
+                    )
+                },
+            ) {
+                Text(stringResource(R.string.lyfclaw_schedule_create_action))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
     )
 }
 
-private fun fmtT(fmt: DateTimeFormatter, epoch: Double): String =
-    if (epoch <= 0) "—" else runCatching {
-        fmt.format(Instant.ofEpochSecond(epoch.toLong()))
-    }.getOrDefault("—")
+@Composable
+private fun scheduleText(description: ScheduleDescription): String = when (description) {
+    is ScheduleDescription.Daily -> stringResource(
+        R.string.lyfclaw_schedule_daily,
+        timeOfDay(description.hour, description.minute),
+    )
+
+    is ScheduleDescription.Weekly -> stringResource(
+        R.string.lyfclaw_schedule_weekly,
+        weekdayLabel(description.dayOfWeek),
+        timeOfDay(description.hour, description.minute),
+    )
+
+    is ScheduleDescription.Monthly -> stringResource(
+        R.string.lyfclaw_schedule_monthly,
+        description.dayOfMonth,
+        timeOfDay(description.hour, description.minute),
+    )
+
+    is ScheduleDescription.Hourly -> stringResource(
+        R.string.lyfclaw_schedule_hourly,
+        twoDigits(description.minute),
+    )
+
+    is ScheduleDescription.RunAt -> description.text
+    is ScheduleDescription.Raw -> description.text
+    ScheduleDescription.Empty -> stringResource(R.string.lyfclaw_schedule_empty)
+}
+
+@Composable
+private fun weekdayLabel(dayOfWeek: DayOfWeek): String = stringResource(
+    when (dayOfWeek) {
+        DayOfWeek.MONDAY -> R.string.lyfclaw_schedule_weekday_monday
+        DayOfWeek.TUESDAY -> R.string.lyfclaw_schedule_weekday_tuesday
+        DayOfWeek.WEDNESDAY -> R.string.lyfclaw_schedule_weekday_wednesday
+        DayOfWeek.THURSDAY -> R.string.lyfclaw_schedule_weekday_thursday
+        DayOfWeek.FRIDAY -> R.string.lyfclaw_schedule_weekday_friday
+        DayOfWeek.SATURDAY -> R.string.lyfclaw_schedule_weekday_saturday
+        DayOfWeek.SUNDAY -> R.string.lyfclaw_schedule_weekday_sunday
+    },
+)
+
+private fun timeOfDay(hour: Int, minute: Int): String = "${twoDigits(hour)}:${twoDigits(minute)}"
+
+private fun twoDigits(value: Int): String = value.toString().padStart(2, '0')

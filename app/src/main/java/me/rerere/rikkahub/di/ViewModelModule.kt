@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.di
 
 import me.rerere.rikkahub.ui.pages.assistant.AssistantVM
+import me.rerere.rikkahub.ui.pages.auth.LyfclawScheduleVM
 import me.rerere.rikkahub.ui.pages.backup.BackupVM
 import me.rerere.rikkahub.ui.pages.chat.ChatDrawerVM
 import me.rerere.rikkahub.ui.pages.chat.ChatVM
@@ -67,4 +68,5 @@ val viewModelModule = module {
     viewModelOf(::PluginsVM)
     viewModelOf(::FavoriteVM)
     viewModelOf(::StatsVM)
+    viewModelOf(::LyfclawScheduleVM)
 }
