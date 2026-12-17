@@ -1,0 +1,44 @@
+app/src/main/java/me/rerere/rikkahub/ui/components/lyfclaw/LyfclawCapabilityState.kt
+  s_b4eacefb55dd24::t_3e14b41fab9388 1-75
+app/src/main/java/me/rerere/rikkahub/ui/components/ai/ExtensionContent.kt
+  s_b4eacefb55dd24::t_3e14b41fab9388 245,248
+app/src/main/res/values-zh/strings.xml
+  s_b4eacefb55dd24::t_ea862758c7122e 1893-1902
+  s_b4eacefb55dd24::t_a47c24599f0800 1903
+app/src/main/res/values/strings.xml
+  s_b4eacefb55dd24::t_ea862758c7122e 1892-1901
+  s_b4eacefb55dd24::t_a47c24599f0800 1902
+app/src/main/java/me/rerere/rikkahub/ui/components/lyfclaw/LyfclawCapabilityScaffold.kt
+  s_b4eacefb55dd24::t_3e14b41fab9388 1-28,31-88
+  s_b4eacefb55dd24::t_2e50ddb14edfa7 29-30
+app/src/main/java/me/rerere/rikkahub/ui/components/nav/BackButton.kt
+  s_b4eacefb55dd24::t_3694c3f4bafc67 16-19,23
+app/src/main/java/me/rerere/rikkahub/ui/pages/auth/LyfclawDocsPage.kt
+  s_b4eacefb55dd24::t_84f0a57837e674 24,27-28,30-32,37,67-71,88-96,128
+app/src/main/java/me/rerere/rikkahub/ui/pages/auth/LyfclawSchedulePage.kt
+  s_b4eacefb55dd24::t_095f5054263da1 37,42,46,50-52,94-101,106,108-113
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/mcp/LyfclawMcpPage.kt
+  s_b4eacefb55dd24::t_ee773038931005 46-48,72-74,88,90,94-95,351
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/plugins/PluginsPage.kt
+  s_b4eacefb55dd24::t_5d182e3af2df26 34-36,56-58,67,69,73-74,178
+app/src/main/java/me/rerere/rikkahub/ui/pages/extensions/skills/LyfclawSkillsPage.kt
+  s_b4eacefb55dd24::t_3ead17d4721c1c 46-48,74-76,95,97,101-102,332
+app/src/main/java/me/rerere/rikkahub/ui/pages/stats/StatsPage.kt
+  s_b4eacefb55dd24::t_f5edc73bcba9c8 67,106-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "b5a97f41f6625ab1058141e6e833a8aad4201783",
+  "prompts": {},
+  "sessions": {
+    "s_b4eacefb55dd24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e8f-2247-7231-bf8d-87866bac9b57",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
