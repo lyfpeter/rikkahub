@@ -121,7 +121,13 @@ class UpdateChecker(
 
     fun downloadUpdate(context: Context, download: UpdateDownload) {
         runCatching {
+            // lyfclaw 自托管下载端点走 require_user；DownloadManager 是独立系统进程，
+            // 不会带上 app 的 cookie/session，必须显式注入 Bearer，否则 401 → 「下载失败」。
+            val token = runCatching { settingsStore.settingsFlow.value.lyfclawToken }.getOrNull()
             val request = DownloadManager.Request(download.url.toUri()).apply {
+                if (!token.isNullOrBlank()) {
+                    addRequestHeader("Authorization", "Bearer $token")
+                }
                 // 设置下载时通知栏的标题和描述
                 setTitle(download.name)
                 setDescription("正在下载更新包...")
