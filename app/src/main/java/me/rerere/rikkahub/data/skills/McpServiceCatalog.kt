@@ -202,6 +202,13 @@ object McpServiceCatalog {
         ),
 
         // 云和开发
+        McpServiceEntry(
+            "github_mcp",
+            "GitHub",
+            "https://github.com/github/github-mcp-server",
+            McpServiceCategory.CLOUD_DEV,
+            connectorId = "github",
+        ),
         McpServiceEntry("aliyun", "阿里云", "https://api.aliyun.com/mcp", McpServiceCategory.CLOUD_DEV),
         McpServiceEntry(
             "tencent_cloud",
