@@ -22,6 +22,12 @@ const val DEFAULT_LYFCLAW_BASE_URL = "https://lyfclaw.asia"
 /** 本机 lyfclaw 服务地址（LAN IP + admin/tenant 端口），登录页做成快捷选项。 */
 const val LOCAL_LYFCLAW_BASE_URL = "http://192.168.1.7:8000"
 
+/** 内网测试服务器地址，登录页做成快捷选项。 */
+const val TEST_LYFCLAW_BASE_URL = "http://10.2.102.129:8000"
+
+/** 第二台内网测试服务器地址（网关监听 8001），登录页做成快捷选项。 */
+const val TEST2_LYFCLAW_BASE_URL = "http://10.2.106.146:8001"
+
 @Serializable
 data class Settings(
     @Transient

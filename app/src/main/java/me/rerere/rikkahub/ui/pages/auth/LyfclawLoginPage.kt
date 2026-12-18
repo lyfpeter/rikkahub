@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +36,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.rikkahub.data.datastore.DEFAULT_LYFCLAW_BASE_URL
 import me.rerere.rikkahub.data.datastore.LOCAL_LYFCLAW_BASE_URL
+import me.rerere.rikkahub.data.datastore.TEST_LYFCLAW_BASE_URL
+import me.rerere.rikkahub.data.datastore.TEST2_LYFCLAW_BASE_URL
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.remote.LyfclawAuthClient
 import me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl
@@ -100,7 +103,7 @@ fun LyfclawLoginPage(
             )
             Spacer(Modifier.height(4.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = normalizeLyfclawBaseUrl(baseUrl) == DEFAULT_LYFCLAW_BASE_URL,
                     onClick = { baseUrl = DEFAULT_LYFCLAW_BASE_URL },
@@ -110,6 +113,16 @@ fun LyfclawLoginPage(
                     selected = normalizeLyfclawBaseUrl(baseUrl) == LOCAL_LYFCLAW_BASE_URL,
                     onClick = { baseUrl = LOCAL_LYFCLAW_BASE_URL },
                     label = { Text("本机") },
+                )
+                FilterChip(
+                    selected = normalizeLyfclawBaseUrl(baseUrl) == TEST_LYFCLAW_BASE_URL,
+                    onClick = { baseUrl = TEST_LYFCLAW_BASE_URL },
+                    label = { Text("测试1") },
+                )
+                FilterChip(
+                    selected = normalizeLyfclawBaseUrl(baseUrl) == TEST2_LYFCLAW_BASE_URL,
+                    onClick = { baseUrl = TEST2_LYFCLAW_BASE_URL },
+                    label = { Text("测试2") },
                 )
             }
             Spacer(Modifier.height(8.dp))
