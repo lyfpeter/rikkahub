@@ -3,6 +3,7 @@ package me.rerere.rikkahub.service
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -46,6 +47,7 @@ internal object LyfclawNodeAggregate {
         mapPart: (JsonObject) -> UIMessagePart?,
         parseEpoch: (String?) -> Double?,
         isMeaningful: (List<UIMessagePart>) -> Boolean,
+        log: (String) -> Unit = {},
     ): List<Pair<Double, UIMessage>> {
         val messages = node?.get("messages")?.jsonArray ?: return emptyList()
         val out = mutableListOf<Pair<Double, UIMessage>>()
@@ -75,16 +77,36 @@ internal object LyfclawNodeAggregate {
             when (msg["role"]?.jsonPrimitive?.contentOrNull) {
                 "user" -> {
                     flushAssistant()
-                    val parts = msg["parts"]?.jsonArray
-                        ?.mapNotNull { (it as? JsonObject)?.let(mapPart) }
-                        ?: continue
+                    val rawParts = msg["parts"]?.jsonArray
+                    if (rawParts == null) {
+                        log("user 消息缺 parts 字段，跳过（createdAt=${msg["createdAt"]}）")
+                        continue
+                    }
+                    val parts = rawParts.mapNotNull { (it as? JsonObject)?.let(mapPart) }
                     val epoch = parseEpoch(msg["createdAt"]?.jsonPrimitive?.contentOrNull)
-                        ?: continue
-                    if (!isMeaningful(parts)) continue
+                    if (epoch == null) {
+                        log("user 消息 createdAt 无法解析，跳过（createdAt=${msg["createdAt"]}）")
+                        continue
+                    }
+                    // 纯附件用户消息（如只发了一张服务端工作区图片，移动端无 URL 可映射）
+                    // 原先被 isMeaningful 整条丢弃 ⇒ 界面只剩答案没有提问。
+                    // 这里降级为占位文本，保住提问的位置与顺序。
+                    val finalParts = if (isMeaningful(parts)) {
+                        parts
+                    } else {
+                        val placeholder = attachmentPlaceholders(rawParts)
+                        if (placeholder.isEmpty()) {
+                            log("user 消息无有效内容，跳过（createdAt=${msg["createdAt"]}）")
+                        } else {
+                            log("user 消息附件不可渲染，降级为占位文本（createdAt=${msg["createdAt"]}）")
+                        }
+                        placeholder
+                    }
+                    if (finalParts.isEmpty()) continue
                     out.add(epoch to UIMessage(
                         id = Uuid.random(),
                         role = MessageRole.USER,
-                        parts = parts,
+                        parts = finalParts,
                         createdAt = epochToInstant(epoch),
                     ))
                 }
@@ -149,6 +171,27 @@ internal object LyfclawNodeAggregate {
             addAll(keptTexts)
         }
         return finalParts.ifEmpty { null }
+    }
+
+    /**
+     * 全部 part 都被 [mapPart] 丢弃时的附件占位：按原始 part 类型给出
+     * 「[图片]/[视频]/[语音]/[文件]」，非附件（空文本等）不给占位，返回空表。
+     */
+    private fun attachmentPlaceholders(rawParts: JsonArray): List<UIMessagePart> {
+        val labels = rawParts.mapNotNull { el ->
+            when ((el as? JsonObject)?.get("type")?.jsonPrimitive?.contentOrNull) {
+                "image" -> "[图片]"
+                "video" -> "[视频]"
+                "audio" -> "[语音]"
+                "document" -> "[文件]"
+                else -> null
+            }
+        }.distinct()
+        return if (labels.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(UIMessagePart.Text(labels.joinToString(" ")))
+        }
     }
 
     /**

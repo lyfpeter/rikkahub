@@ -162,4 +162,51 @@ class LyfclawNodeAggregateTest {
         val texts = out[1].second.parts.filterIsInstance<UIMessagePart.Text>()
         assertEquals("互不包含时按序拼接，不丢信息", 2, texts.size)
     }
+
+    // ── 2026-12-18：只有答案没有提问 ────────────────────────────
+
+    @Test
+    fun `user message with only unmappable image degrades to placeholder`() {
+        // 用户只发了一张服务端工作区图片：mapPart 无 URL 可映射返回 null，
+        // 原先 isMeaningful=false 把整条 user 丢掉 ⇒ 界面只剩答案没有提问。
+        val node = node(
+            msg("user", """[{"type":"image","url":"/root/.lyfclaw/workspace/a.png"}]"""),
+            msg("assistant", """[${textPart("这是你要的图")}]"""),
+        )
+        val out = candidates(node)
+        assertEquals("提问不能再整条消失", 2, out.size)
+        assertEquals(MessageRole.USER, out[0].second.role)
+        assertEquals("[图片]", (out[0].second.parts.single() as UIMessagePart.Text).text)
+    }
+
+    @Test
+    fun `user message with blank text and no attachment is still dropped with log`() {
+        val logs = mutableListOf<String>()
+        val node = node(msg("user", """[${textPart("   ")}]"""))
+        val out = LyfclawNodeAggregate.candidates(
+            node,
+            mapPart = ::mapPart,
+            parseEpoch = ::parseEpoch,
+            isMeaningful = ::isMeaningful,
+            log = { logs.add(it) },
+        )
+        assertTrue(out.isEmpty())
+        assertEquals("空白消息仍丢弃，但必须留日志", 1, logs.size)
+    }
+
+    @Test
+    fun `user message without createdAt is dropped with log`() {
+        val logs = mutableListOf<String>()
+        val node = node("""{"role":"user","parts":[${textPart("你好")}]}""")
+        val out = LyfclawNodeAggregate.candidates(
+            node,
+            mapPart = ::mapPart,
+            parseEpoch = ::parseEpoch,
+            isMeaningful = ::isMeaningful,
+            log = { logs.add(it) },
+        )
+        assertTrue(out.isEmpty())
+        assertEquals(1, logs.size)
+        assertTrue(logs.single().contains("createdAt"))
+    }
 }

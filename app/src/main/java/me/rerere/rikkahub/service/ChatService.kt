@@ -1383,7 +1383,7 @@ class ChatService(
         var cacheHits = 0
 
         // 每个 bot 的会话数可能不少，逐个串行拉快照会让首屏等太久：限并发拉取。
-        val merged = coroutineScope {
+        val perSession = coroutineScope {
             val gate = Semaphore(8)
             summaries.map { s ->
                 async(Dispatchers.IO) {
@@ -1421,7 +1421,22 @@ class ChatService(
                         collectSnapshotMessages(payload)
                     }
                 }
-            }.awaitAll().flatten().sortedBy { it.first }
+            }.awaitAll()
+        }
+        // 跨会话去重 + 稳定排序（同秒按 sessionId + 原序号），再合成时间线。
+        val merged = perSession.flatMapIndexed { idx, list ->
+            val sid = summaries[idx].id
+            list.mapIndexed { i, (epoch, msg) ->
+                SessionMessage(sessionId = sid, index = i, epoch = epoch, message = msg)
+            }
+        }
+        val timeline = LyfclawHistoryDedup.dedupAndSort(
+            merged,
+            textOf = ::lyfclawMessageText,
+            mediaSigOf = ::lyfclawMediaSignature,
+        )
+        if (timeline.size != merged.size) {
+            Log.i(TAG, "syncLyfclawBotHistory: 跨会话去重 ${merged.size - timeline.size} 条（原 ${merged.size}）")
         }
         if (cacheHits > 0) {
             Log.i(TAG, "syncLyfclawBotHistory: 命中缓存 $cacheHits/${summaries.size} 会话（force=$force）")
@@ -1430,7 +1445,7 @@ class ChatService(
             Log.w(TAG, "syncLyfclawBotHistory: 快照全空（会话数=${summaries.size}），视为失败待重试")
             return false
         }
-        val watermark = epochStr(merged.maxOf { it.first })
+        val watermark = epochStr(timeline.maxOf { it.epoch })
 
         withLoadedSession<Unit>(conversationId, createIfMissing = false) { session ->
             if (session.getJob()?.isActive == true) return@withLoadedSession
@@ -1442,7 +1457,7 @@ class ChatService(
                     // 服务端快照可能滞后于刚在本机产生的回复：服务端里没有本地最后一条
                     // assistant 回复时，把本地尾段（最后一条用户消息起）补回去，其余以服务端为准。
                     // 服务端缺媒体的旧轮次补回本地媒体（见 lyfclawCarryLocalMedia）。
-                    val serverMessages = lyfclawCarryLocalMedia(merged.map { it.second }, bound)
+                    val serverMessages = lyfclawCarryLocalMedia(timeline.map { it.message }, bound)
                     val serverNodes = serverMessages.map { it.toMessageNode() }
                     val nodesToApply = if (lyfclawNeedsLocalTail(bound, serverMessages)) {
                         serverNodes + lyfclawLocalTailNodes(bound, serverMessages)
@@ -1712,6 +1727,7 @@ class ChatService(
                 mapPart = ::mapLyfclawPart,
                 parseEpoch = ::parseEpochSeconds,
                 isMeaningful = ::lyfclawPartsMeaningful,
+                log = { Log.w(TAG, "snapshot: $it") },
             )
         }
     }
