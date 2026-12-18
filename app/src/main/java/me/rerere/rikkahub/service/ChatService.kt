@@ -1790,6 +1790,15 @@ class ChatService(
 
             when (firstEvent) {
                 is LyfclawSseEvent.Snapshot -> {
+                    // 历史只取 assistant 再增量并（snapshotAssistantCandidates）会漏掉
+                    // user 问题（2026-12-19 用户实测：装 3.1.7 后后台同步完成的窗口
+                    // 「只有回答没有问题」）——App 启动积压检查这条路径不经过聊天页的
+                    // syncLyfclawBotHistory 全量导入，user 从未被补回。改为与发送完成
+                    // 对账（scheduleLyfclawReconcile）同一条路径：全量归位 user+assistant
+                    // 并统一去重，不再各自维护一份「只并谁」的口径。
+                    scheduleLyfclawReconcile(conversationId)
+
+                    // 通知预览仍按 assistant 候选判断「是否有积压」（水位推进了 = 有新回复）。
                     val candidates = snapshotAssistantCandidates(firstEvent.payload)
                     if (candidates.isEmpty()) return
 
