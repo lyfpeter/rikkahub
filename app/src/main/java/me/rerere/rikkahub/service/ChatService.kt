@@ -99,6 +99,9 @@ import kotlin.uuid.Uuid
 
 private const val TAG = "ChatService"
 
+/** 轮次完成后权威对账的 debounce：合并 Done 与完成快照的连续触发。 */
+private const val LYFCLAW_RECONCILE_DEBOUNCE_MS = 1_500L
+
 data class ChatError(
     val id: Uuid = Uuid.random(),
     val title: String? = null,
@@ -1447,45 +1450,56 @@ class ChatService(
         }
         val watermark = epochStr(timeline.maxOf { it.epoch })
 
-        withLoadedSession<Unit>(conversationId, createIfMissing = false) { session ->
-            if (session.getJob()?.isActive == true) return@withLoadedSession
-            val changed = session.updateMetadata(
-                transform = { conv ->
-                    // 新会话（首次登录直接进来）还没 bindConfig，config 为空也要能导入历史
-                    val bound = if (conv.config == null) conv.bindConfig(settings) else conv
-                    val cfg = bound.config ?: return@updateMetadata conv
-                    // 服务端快照可能滞后于刚在本机产生的回复：服务端里没有本地最后一条
-                    // assistant 回复时，把本地尾段（最后一条用户消息起）补回去，其余以服务端为准。
-                    // 服务端缺媒体的旧轮次补回本地媒体（见 lyfclawCarryLocalMedia）。
-                    val serverMessages = lyfclawCarryLocalMedia(timeline.map { it.message }, bound)
-                    val serverNodes = serverMessages.map { it.toMessageNode() }
-                    val nodesToApply = if (lyfclawNeedsLocalTail(bound, serverMessages)) {
-                        serverNodes + lyfclawLocalTailNodes(bound, serverMessages)
-                    } else {
-                        serverNodes
-                    }
-                    bound.copy(
-                        messageNodes = nodesToApply,
-                        config = cfg.copy(
-                            lyfclawHistoryImported = true,
-                            lyfclawSyncedAt = maxEpoch(cfg.lyfclawSyncedAt, watermark),
-                        ),
-                    )
-                },
-                persist = { conv ->
-                    // 还没落库的新会话保持「首次发送才 insert」的语义：历史已在内存里，
-                    // flush 时会随会话一起写入，这里对不存在的行不做 UPDATE。
-                    if (session.existsInDatabase) conversationRepo.updateConversation(conv)
-                },
-                expectedIncarnation = session.incarnation,
-            )
-            // 首次登录进入的固定窗口还没落库：导入的历史要立刻落库，
-            // 否则用户没发消息就退出 App，下次进来历史又空了。
-            if (changed && !session.existsInDatabase && session.state.value.messageNodes.isNotEmpty()) {
-                session.flush()
+        // 全量导入会整段替换 messageNodes，必须与增量合并的「读-判-写」互斥：
+        // 否则 merge 基于导入前的快照算出的 toAdd，会在导入落定后再追加一遍（重复）。
+        // 锁序与 mergeLyfclawMessages 一致：mergeLock → session.writeMutex。
+        val mergeLock = lyfclawMergeLocks.computeIfAbsent(conversationId) { Mutex() }
+        return mergeLock.withLock {
+            withLoadedSession<Boolean>(conversationId, createIfMissing = false) { session ->
+                if (session.getJob()?.isActive == true) {
+                    // 生成中本轮跳过：返回 false 让调用方重试；完成事件的对账（
+                    // scheduleLyfclawReconcile）也会在生成结束后补一次。
+                    Log.i(TAG, "syncLyfclawBotHistory: 生成中，跳过本轮导入（待完成后对账）")
+                    return@withLoadedSession false
+                }
+                val changed = session.updateMetadata(
+                    transform = { conv ->
+                        // 新会话（首次登录直接进来）还没 bindConfig，config 为空也要能导入历史
+                        val bound = if (conv.config == null) conv.bindConfig(settings) else conv
+                        val cfg = bound.config ?: return@updateMetadata conv
+                        // 服务端快照可能滞后于刚在本机产生的回复：服务端里没有本地最后一条
+                        // assistant 回复时，把本地尾段（最后一条用户消息起）补回去，其余以服务端为准。
+                        // 服务端缺媒体的旧轮次补回本地媒体（见 lyfclawCarryLocalMedia）。
+                        val serverMessages = lyfclawCarryLocalMedia(timeline.map { it.message }, bound)
+                        val serverNodes = serverMessages.map { it.toMessageNode() }
+                        val nodesToApply = if (lyfclawNeedsLocalTail(bound, serverMessages)) {
+                            serverNodes + lyfclawLocalTailNodes(bound, serverMessages)
+                        } else {
+                            serverNodes
+                        }
+                        bound.copy(
+                            messageNodes = nodesToApply,
+                            config = cfg.copy(
+                                lyfclawHistoryImported = true,
+                                lyfclawSyncedAt = maxEpoch(cfg.lyfclawSyncedAt, watermark),
+                            ),
+                        )
+                    },
+                    persist = { conv ->
+                        // 还没落库的新会话保持「首次发送才 insert」的语义：历史已在内存里，
+                        // flush 时会随会话一起写入，这里对不存在的行不做 UPDATE。
+                        if (session.existsInDatabase) conversationRepo.updateConversation(conv)
+                    },
+                    expectedIncarnation = session.incarnation,
+                )
+                // 首次登录进入的固定窗口还没落库：导入的历史要立刻落库，
+                // 否则用户没发消息就退出 App，下次进来历史又空了。
+                if (changed && !session.existsInDatabase && session.state.value.messageNodes.isNotEmpty()) {
+                    session.flush()
+                }
+                true
             }
         }
-        return true
     }
 
     /**
@@ -1562,15 +1576,8 @@ class ChatService(
     }
 
     /** 媒体 part 的稳定签名（type + url），用于同一媒体经 node_update/snapshot 多路送达时去重。 */
-    private fun lyfclawMediaSignature(parts: List<UIMessagePart>): String = parts.mapNotNull { part ->
-        when (part) {
-            is UIMessagePart.Image -> "image:${part.url}"
-            is UIMessagePart.Video -> "video:${part.url}"
-            is UIMessagePart.Audio -> "audio:${part.url}"
-            is UIMessagePart.Document -> "document:${part.url}"
-            else -> null
-        }
-    }.sorted().joinToString("|")
+    private fun lyfclawMediaSignature(parts: List<UIMessagePart>): String =
+        LyfclawMergeText.mediaSignature(parts)
 
     /** 媒体 part 判定（与 [mapLyfclawPart] 可渲染类型集合一致）。 */
     private fun isLyfclawMediaPart(part: UIMessagePart): Boolean =
@@ -1986,6 +1993,9 @@ class ChatService(
                     return
                 }
                 mergeLyfclawMessages(conversationId, snapshotAssistantCandidates(event.payload))
+                // 轮末服务端会推全量快照（None 信号）；增量只并 assistant，完成后
+                // 用权威对账把本轮 user 问题与顺序补齐（debounce 合并连续触发）。
+                scheduleLyfclawReconcile(conversationId)
             }
             is LyfclawSseEvent.NodeUpdate ->
                 mergeLyfclawMessages(conversationId, nodeAssistantCandidates(event.node))
@@ -1996,10 +2006,12 @@ class ChatService(
                 withLoadedSession(conversationId, createIfMissing = false) {
                     persistLyfclawPushWatermark(it)
                 }
-            is LyfclawSseEvent.Done ->
+            is LyfclawSseEvent.Done -> {
                 withLoadedSession(conversationId, createIfMissing = false) {
                     persistLyfclawPushWatermark(it)
                 }
+                scheduleLyfclawReconcile(conversationId)
+            }
             is LyfclawSseEvent.Approval ->
                 applyRemoteApprovalEvent(conversationId, event)
             is LyfclawSseEvent.SessionUpdated ->
@@ -2173,6 +2185,63 @@ class ChatService(
      */
     private val lyfclawMergeLocks = java.util.concurrent.ConcurrentHashMap<Uuid, Mutex>()
 
+    /** 每个会话一个待执行的完成对账任务（同会话的连续触发合并成一次）。 */
+    private val lyfclawReconcileJobs = java.util.concurrent.ConcurrentHashMap<Uuid, Job>()
+
+    /** 对账执行期间又收到完成信号：本轮结束后补跑一次（防漏掉最新轮次）。 */
+    private val lyfclawReconcileQueued = java.util.concurrent.ConcurrentHashMap.newKeySet<Uuid>()
+
+    /**
+     * 轮次完成后的**权威对账**：用全量导入重建窗口（user + assistant）。
+     *
+     * 背景（2026-12-18）：增量通路（node_update / snapshot / session_updated）只并
+     * assistant，跨端轮次的 user 问题只有全量导入才会进窗口；生成中导入被跳过时窗口
+     * 会长期只剩答案。完成信号（Done / 轮末全量快照）后按会话 debounce 调一次
+     * [syncLyfclawBotHistory]：指纹缓存保证未变会话不重拉，完成轮 `updated_at` /
+     * `turn_count` 必变，只重拉本轮会话即可把问题、顺序与重复一并归位。
+     *
+     * 生成中跳过（返回 false）时挂到 [ConversationSession.generationJob] 完成后再补。
+     */
+    private fun scheduleLyfclawReconcile(conversationId: Uuid) {
+        if (lyfclawReconcileJobs[conversationId]?.isActive == true) {
+            // 已有对账在跑：记一个尾随触发，正在跑的那次可能已抓完快照。
+            lyfclawReconcileQueued.add(conversationId)
+            return
+        }
+        val job = appScope.launch(start = CoroutineStart.LAZY) {
+            val self = currentCoroutineContext()[Job]
+            try {
+                delay(LYFCLAW_RECONCILE_DEBOUNCE_MS)
+                val botLabel = runCatching { resolveLyfclawBotLabel() }.getOrNull()
+                if (botLabel.isNullOrBlank()) return@launch
+                val ok = runCatching {
+                    syncLyfclawBotHistory(conversationId, botLabel)
+                }.onFailure {
+                    Log.w(TAG, "lyfclaw 完成对账失败: ${it.message}")
+                }.getOrDefault(false)
+                if (!ok) {
+                    // 生成中跳过 / 会话暂不可加载：本轮结束后再补一次。
+                    val generation = runCatching {
+                        withLoadedSession(conversationId, createIfMissing = false) { it.getJob() }
+                    }.getOrNull()
+                    if (generation?.isActive == true) {
+                        generation.invokeOnCompletion {
+                            // 回调发生时本对账任务已结束，不能再用 self.isActive 判定。
+                            scheduleLyfclawReconcile(conversationId)
+                        }
+                    }
+                }
+            } finally {
+                if (self != null) lyfclawReconcileJobs.remove(conversationId, self)
+                if (lyfclawReconcileQueued.remove(conversationId)) {
+                    scheduleLyfclawReconcile(conversationId)
+                }
+            }
+        }
+        lyfclawReconcileJobs[conversationId] = job
+        job.start()
+    }
+
     private suspend fun doMergeLyfclawMessages(
         conversationId: Uuid,
         session: ConversationSession,
@@ -2218,16 +2287,12 @@ class ChatService(
         }
         if (collapsed.isEmpty()) return
         val newest = collapsed.maxOf { it.first }
-        // 当前 user 轮次之后的 assistant 文本/媒体：后续 Snapshot 再送同一回复时不得重复追加。
-        val tailTexts = lyfclawTailAssistantTexts(snapshot)
-        val tailMediaSigs = lyfclawTailAssistantMediaSignatures(snapshot)
-        fun isDuplicateOfTail(msg: UIMessage): Boolean {
-            val mediaSig = lyfclawMediaSignature(msg.parts)
-            if (mediaSig.isNotEmpty() && mediaSig in tailMediaSigs) return true
-            val text = normalizeMergeText(lyfclawMessageText(msg))
-            if (text.isEmpty()) return false
-            return tailTexts.any { tail -> isSameLyfclawText(tail, text) }
-        }
+        // 当前 user 轮次之后的 assistant 消息：后续 Snapshot / node_update 再送同一回复时
+        // 不得重复追加。node_update 每帧重新生成 createdAt，时间水位挡不住，必须按内容判重：
+        // 工具 id / 正文 / 推理 / 媒体任一重叠即视为同一节点（见 LyfclawMergeText.isDuplicateOf）。
+        val tailMessages = lyfclawTailAssistantMessages(snapshot)
+        fun isDuplicateOfTail(msg: UIMessage): Boolean =
+            tailMessages.any { tail -> LyfclawMergeText.isDuplicateOf(msg, tail) }
         if (watermark == null) {
             // 首次校准：检查 snapshot 中是否有比本地更新的消息
             val localLastAssistantTs = localLastAssistantCreatedAt(session)
@@ -2235,15 +2300,20 @@ class ChatService(
                 val toAdd = collapsed
                     .filter { it.first > localLastAssistantTs && !isDuplicateOfTail(it.second) }
                     .sortedBy { it.first }
+                val targetWatermark = epochStr(maxOf(newest, localLastAssistantTs))
                 session.updateMetadata(
                     transform = { conv ->
                         val config = conv.config ?: return@updateMetadata conv
+                        // 水位只增不减：并发路径（发送 Meta / 推送 Done）可能已把水位
+                        // 推到更晚，锁外读到的旧值不能覆盖锁内的现值。
+                        val nextWatermark = maxEpoch(config.lyfclawSyncedAt, targetWatermark)
+                            ?: targetWatermark
                         if (toAdd.isEmpty()) {
-                            conv.copy(config = config.copy(lyfclawSyncedAt = epochStr(newest)))
+                            conv.copy(config = config.copy(lyfclawSyncedAt = nextWatermark))
                         } else {
                             conv.copy(
                                 messageNodes = conv.messageNodes + toAdd.map { it.second.toMessageNode() },
-                                config = config.copy(lyfclawSyncedAt = epochStr(maxOf(newest, localLastAssistantTs))),
+                                config = config.copy(lyfclawSyncedAt = nextWatermark),
                             )
                         }
                     },
@@ -2254,10 +2324,13 @@ class ChatService(
                 )
             } else {
                 // 无本地 assistant 消息：只校准水位
+                val targetWatermark = epochStr(newest)
                 session.updateMetadata(
                     transform = { conv ->
                         val config = conv.config ?: return@updateMetadata conv
-                        conv.copy(config = config.copy(lyfclawSyncedAt = epochStr(newest)))
+                        val nextWatermark = maxEpoch(config.lyfclawSyncedAt, targetWatermark)
+                            ?: targetWatermark
+                        conv.copy(config = config.copy(lyfclawSyncedAt = nextWatermark))
                     },
                     persist = conversationRepo::updateConversationConfig,
                     expectedIncarnation = incarnation,
@@ -2270,24 +2343,33 @@ class ChatService(
             .sortedBy { it.first }
         if (toAdd.isEmpty()) {
             // 全部是重复帧：不追加，但水位仍按服务端时间推进，避免每次 Snapshot 重扫。
-            val newSyncedAt = epochStr(maxOf(watermark, newest))
-            if (epochStr(watermark) == newSyncedAt) return
+            // 同样必须在 transform 内基于最新值取 max，防止并发写入被锁外旧值写低。
+            val targetWatermark = epochStr(newest)
             session.updateMetadata(
                 transform = { conv ->
                     val config = conv.config ?: return@updateMetadata conv
-                    conv.copy(config = config.copy(lyfclawSyncedAt = newSyncedAt))
+                    val nextWatermark = maxEpoch(config.lyfclawSyncedAt, targetWatermark)
+                        ?: targetWatermark
+                    if (nextWatermark == config.lyfclawSyncedAt) {
+                        conv
+                    } else {
+                        conv.copy(config = config.copy(lyfclawSyncedAt = nextWatermark))
+                    }
                 },
                 persist = conversationRepo::updateConversationConfig,
                 expectedIncarnation = incarnation,
             )
             return
         }
+        val targetWatermark = epochStr(newest)
         session.updateMetadata(
             transform = { conv ->
                 val config = conv.config ?: return@updateMetadata conv
+                val nextWatermark = maxEpoch(config.lyfclawSyncedAt, targetWatermark)
+                    ?: targetWatermark
                 conv.copy(
                     messageNodes = conv.messageNodes + toAdd.map { it.second.toMessageNode() },
-                    config = config.copy(lyfclawSyncedAt = epochStr(maxOf(watermark, newest))),
+                    config = config.copy(lyfclawSyncedAt = nextWatermark),
                 )
             },
             persist = conversationRepo::updateConversation,
@@ -2306,28 +2388,14 @@ class ChatService(
             .maxOfOrNull { it.createdAt._toInstant(TimeZone.UTC).toEpochMilliseconds() / 1000.0 }
     }
 
-    /** 当前 user 轮次之后的 assistant 文本（空白归一化），用于合并去重。 */
-    private fun lyfclawTailAssistantTexts(conv: Conversation): List<String> {
+    /** 当前 user 轮次之后的 assistant 消息（尾段），用于合并去重。 */
+    private fun lyfclawTailAssistantMessages(conv: Conversation): List<UIMessage> {
         val nodes = conv.messageNodes
         val lastUserIdx = nodes.indexOfLast { node -> node.messages.any { it.role == MessageRole.USER } }
         val start = if (lastUserIdx >= 0) lastUserIdx + 1 else 0
         return (start until nodes.size)
             .flatMap { nodes[it].messages }
             .filter { it.role == MessageRole.ASSISTANT }
-            .map { normalizeMergeText(lyfclawMessageText(it)) }
-            .filter { it.isNotEmpty() }
-    }
-
-    /** 当前 user 轮次之后 assistant 消息里的媒体签名（同一 URL 视为同一条媒体）。 */
-    private fun lyfclawTailAssistantMediaSignatures(conv: Conversation): Set<String> {
-        val nodes = conv.messageNodes
-        val lastUserIdx = nodes.indexOfLast { node -> node.messages.any { it.role == MessageRole.USER } }
-        val start = if (lastUserIdx >= 0) lastUserIdx + 1 else 0
-        return (start until nodes.size)
-            .flatMap { nodes[it].messages }
-            .filter { it.role == MessageRole.ASSISTANT }
-            .mapNotNull { lyfclawMediaSignature(it.parts).takeIf { sig -> sig.isNotEmpty() } }
-            .toSet()
     }
 
     // 归一化与同一性判定的**单一实现**在 LyfclawMergeText（纯函数，可 JVM 单测）。

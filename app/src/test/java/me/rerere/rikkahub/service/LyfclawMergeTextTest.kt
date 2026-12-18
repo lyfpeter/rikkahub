@@ -25,6 +25,10 @@ class LyfclawMergeTextTest {
     private fun tool(id: String) =
         UIMessagePart.Tool(toolCallId = id, toolName = "bash", input = "{}")
 
+    private fun reasoning(text: String) = UIMessagePart.Reasoning(text)
+
+    private fun video(url: String) = UIMessagePart.Video(url)
+
     // ── 时间前置剥离 ────────────────────────────────────────────────
 
     @Test
@@ -163,5 +167,70 @@ class LyfclawMergeTextTest {
             LyfclawMergeText.toolSignature(asAssistant),
             LyfclawMergeText.toolSignature(asTool),
         )
+    }
+
+    // ── 尾段判重（2026-12-18 node_update 帧重放） ──────────────────
+
+    @Test
+    fun `tool-only frame replayed is duplicate of the same tail`() {
+        // node_update 每帧重新生成 createdAt，时间水位挡不住；纯工具帧没有正文/媒体，
+        // 旧尾段口径完全判不出来，只能靠 toolCallId 交集。
+        val tail = assistant(reasoning("先查一下天气"), tool("call_1"))
+        val candidate = assistant(tool("call_1"))
+        assertTrue(LyfclawMergeText.isDuplicateOf(candidate, tail))
+    }
+
+    @Test
+    fun `growing tool set frame is still duplicate`() {
+        val tail = assistant(tool("call_1"))
+        val candidate = assistant(tool("call_1"), tool("call_2"))
+        assertTrue("同一节点累计新工具也不得再追加一条", LyfclawMergeText.isDuplicateOf(candidate, tail))
+    }
+
+    @Test
+    fun `different tool ids are not duplicate`() {
+        val tail = assistant(tool("call_1"))
+        val candidate = assistant(tool("call_2"))
+        assertFalse(LyfclawMergeText.isDuplicateOf(candidate, tail))
+    }
+
+    @Test
+    fun `short text growing under the length threshold is duplicate when tools overlap`() {
+        val tail = assistant(tool("call_1"), text("好"))
+        val candidate = assistant(tool("call_1"), text("好的，已订好机票"))
+        assertTrue(LyfclawMergeText.isDuplicateOf(candidate, tail))
+    }
+
+    @Test
+    fun `reasoning accumulation frame is duplicate`() {
+        val tail = assistant(reasoning("我在想今天适合做什么"))
+        val candidate = assistant(reasoning("我在想今天适合做什么，先查一下天气"))
+        assertTrue(LyfclawMergeText.isDuplicateOf(candidate, tail))
+    }
+
+    @Test
+    fun `different reasoning is not duplicate`() {
+        val tail = assistant(reasoning("先查天气再决定"))
+        val candidate = assistant(reasoning("换个话题聊点别的"))
+        assertFalse(LyfclawMergeText.isDuplicateOf(candidate, tail))
+    }
+
+    @Test
+    fun `media superset frame is duplicate by url overlap`() {
+        // 首帧只有 1 个视频，后续帧补齐成 3 个：整串签名不等，但第一个 URL 重叠。
+        val tail = assistant(video("http://x/a.mp4"))
+        val candidate = assistant(
+            video("http://x/a.mp4"),
+            video("http://x/b.mp4"),
+            video("http://x/c.mp4"),
+        )
+        assertTrue(LyfclawMergeText.isDuplicateOf(candidate, tail))
+    }
+
+    @Test
+    fun `different media is not duplicate`() {
+        val tail = assistant(video("http://x/a.mp4"))
+        val candidate = assistant(video("http://x/b.mp4"))
+        assertFalse(LyfclawMergeText.isDuplicateOf(candidate, tail))
     }
 }

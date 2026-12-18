@@ -48,4 +48,64 @@ internal object LyfclawMergeText {
             .joinToString(",") { it.toolCallId }
         return if (ids.isEmpty()) "" else "${msg.role}|$ids"
     }
+
+    /** 消息正文（归一化）：与调用方 [normalize] + 文本拼接口径一致。 */
+    fun messageText(msg: UIMessage): String =
+        normalize(msg.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text })
+
+    /** 推理正文（归一化）。推理是同一节点的累计输出，跨帧会单调增长。 */
+    fun reasoningText(msg: UIMessage): String =
+        normalize(msg.parts.filterIsInstance<UIMessagePart.Reasoning>().joinToString("") { it.reasoning })
+
+    fun toolIds(msg: UIMessage): Set<String> =
+        msg.parts.filterIsInstance<UIMessagePart.Tool>().map { it.toolCallId }.toSet()
+
+    /** 媒体 part 的稳定签名（type + url），同一媒体经多路送达时按此去重。 */
+    fun mediaSignatures(parts: List<UIMessagePart>): List<String> = parts.mapNotNull { part ->
+        when (part) {
+            is UIMessagePart.Image -> "image:${part.url}"
+            is UIMessagePart.Video -> "video:${part.url}"
+            is UIMessagePart.Audio -> "audio:${part.url}"
+            is UIMessagePart.Document -> "document:${part.url}"
+            else -> null
+        }
+    }
+
+    fun mediaSignature(parts: List<UIMessagePart>): String =
+        mediaSignatures(parts).sorted().joinToString("|")
+
+    /**
+     * 尾段判重：候选消息是否与尾段某条 assistant 消息是**同一轮同一节点的重复帧**。
+     *
+     * 钉住事故（2026-12-18）：`node_update` 每帧用 `_now_iso()` 重新生成 `createdAt`，
+     * 时间水位挡不住重放；原尾段去重只比文本/媒体，纯工具帧、纯推理帧、工具+短文本
+     * 累积帧没有可比较的内容，于是每帧追加一条 → 「同一条出现多次」。
+     *
+     * 判重口径（任一命中即视为重复）：
+     * - 工具调用 id 有交集：toolCallId 全局唯一，跨帧重叠只可能是同一节点；
+     * - 正文按 [isSame]（短文本不靠包含关系误判）；
+     * - 推理按双向包含：同一节点的推理只增不减；
+     * - 媒体 URL 有交集：候选可能只比尾段多出后到的媒体，整串签名相等会漏判。
+     */
+    fun isDuplicateOf(candidate: UIMessage, tail: UIMessage): Boolean {
+        val candidateTools = toolIds(candidate)
+        if (candidateTools.isNotEmpty() && candidateTools.any { it in toolIds(tail) }) return true
+        if (isSame(messageText(candidate), messageText(tail))) return true
+        val candidateReasoning = reasoningText(candidate)
+        if (candidateReasoning.isNotEmpty()) {
+            val tailReasoning = reasoningText(tail)
+            if (tailReasoning.isNotEmpty() &&
+                (candidateReasoning.contains(tailReasoning) ||
+                    tailReasoning.contains(candidateReasoning))
+            ) {
+                return true
+            }
+        }
+        val candidateMedia = mediaSignatures(candidate.parts)
+        if (candidateMedia.isNotEmpty()) {
+            val tailMedia = mediaSignatures(tail.parts).toSet()
+            if (candidateMedia.any { it in tailMedia }) return true
+        }
+        return false
+    }
 }
