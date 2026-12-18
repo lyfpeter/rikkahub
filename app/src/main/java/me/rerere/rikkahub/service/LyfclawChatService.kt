@@ -664,6 +664,39 @@ class LyfclawChatService(
     }
 
     /**
+     * 内置连接器清单（`GET /api/tenant/connectors`）：授权页、步骤、凭据字段
+     * 与已接入 bot。发现页点「百度网盘」等服务时按它渲染授权引导，不再让用户
+     * 看文档手写 MCP 配置。
+     */
+    suspend fun listConnectors(): LyfclawConnectorsResponse {
+        val (baseUrl, token) = requireContext()
+        return execute("List connectors", {
+            url("$baseUrl/api/tenant/connectors")
+            get()
+            header("Authorization", "Bearer $token")
+        }) { json.decodeFromString(LyfclawConnectorsResponse.serializer(), it) }
+    }
+
+    /**
+     * 接入连接器（`POST /api/tenant/connectors/{id}/auth`）：凭据写入本租户加密
+     * 覆盖层，server 条目由服务端模板 upsert 进 bot 的 mcp_servers。
+     */
+    suspend fun authConnector(connectorId: String, botLabel: String, creds: Map<String, String>): Boolean {
+        val (baseUrl, token) = requireContext()
+        val payload = buildJsonObject {
+            put("bot_label", botLabel)
+            put("creds", buildJsonObject { creds.forEach { (k, v) -> put(k, v) } })
+        }.toString()
+        return execute("Auth connector", {
+            url("$baseUrl/api/tenant/connectors/$connectorId/auth")
+            post(payload.toRequestBody("application/json".toMediaType()))
+            header("Authorization", "Bearer $token")
+        }) { body ->
+            (json.parseToJsonElement(body).jsonObject["ok"] as? JsonPrimitive)?.booleanOrNull == true
+        }
+    }
+
+    /**
      * 读一篇仓库文档内容（`GET /api/tenant/docs/{name}`）。
      * name 为相对 docs/ 的 POSIX 路径（可含子目录）；逐段编码、保留 "/" 作路径分隔（与 web 同契约）。
      */

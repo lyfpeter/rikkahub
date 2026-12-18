@@ -11,6 +11,8 @@ data class McpServiceEntry(
     val name: String,
     val url: String,
     val category: McpServiceCategory,
+    /** 对应服务端内置连接器 id：有值时走「授权引导接入」，不再只是跳文档。 */
+    val connectorId: String? = null,
 )
 
 enum class McpServiceCategory(val title: String) {
@@ -131,7 +133,8 @@ object McpServiceCatalog {
             "baidu_netdisk",
             "百度网盘",
             "https://pan.baidu.com/union/doc/mcp-server/",
-            McpServiceCategory.NOTES_READING
+            McpServiceCategory.NOTES_READING,
+            connectorId = "baidu_pan",
         ),
 
         // 搜索、内容和企业数据

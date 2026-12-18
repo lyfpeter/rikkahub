@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,8 +36,11 @@ import me.rerere.hugeicons.stroke.McpServer
 import me.rerere.hugeicons.stroke.Search01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.skills.McpServiceCatalog
+import me.rerere.rikkahub.service.LyfclawChatService
+import me.rerere.rikkahub.service.LyfclawConnector
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
+import org.koin.compose.koinInject
 
 /**
  * lyfclaw 模式的只读推荐目录：仅展示第三方 MCP / Skill 文档。
@@ -48,6 +52,26 @@ fun McpRecommendedServicesSheet(onDismiss: () -> Unit) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val grouped = remember(searchQuery) { McpServiceCatalog.grouped(searchQuery) }
     val context = LocalContext.current
+
+    // 服务端内置连接器：命中的条目走「授权引导接入」，其余保持只读文档目录。
+    val chatService: LyfclawChatService = koinInject()
+    var connectors by remember { mutableStateOf<List<LyfclawConnector>>(emptyList()) }
+    var botLabels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var activeConnector by remember { mutableStateOf<LyfclawConnector?>(null) }
+    LaunchedEffect(Unit) {
+        runCatching { chatService.listConnectors() }.onSuccess {
+            connectors = it.connectors
+            botLabels = it.bots
+        }
+    }
+
+    activeConnector?.let { connector ->
+        LyfclawConnectorAuthSheet(
+            connector = connector,
+            botLabels = botLabels,
+            onDismiss = { activeConnector = null },
+        )
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -113,11 +137,14 @@ fun McpRecommendedServicesSheet(onDismiss: () -> Unit) {
                         item(key = category.name) {
                             CardGroup(title = { Text(category.title) }) {
                                 services.forEach { service ->
+                                    val connector = connectors.firstOrNull { it.id == service.connectorId }
                                     val openDocs = {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(service.url)))
                                     }
                                     item(
-                                        onClick = openDocs,
+                                        onClick = {
+                                            if (connector != null) activeConnector = connector else openDocs()
+                                        },
                                         leadingContent = { CardGroupIcon(HugeIcons.McpServer) },
                                         headlineContent = {
                                             Text(
@@ -126,7 +153,9 @@ fun McpRecommendedServicesSheet(onDismiss: () -> Unit) {
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         },
-                                        supportingContent = { Text(category.title) },
+                                        supportingContent = {
+                                            Text(if (connector != null) "授权即可使用，无需手动配置" else category.title)
+                                        },
                                         trailingContent = {
                                             IconButton(onClick = openDocs) {
                                                 Icon(
