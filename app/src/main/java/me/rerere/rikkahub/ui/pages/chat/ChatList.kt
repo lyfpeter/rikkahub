@@ -280,7 +280,10 @@ private fun ChatListNormal(
             .flatMap { it.models }
             .associateBy { it.id }
     }
-    val lastMessageIndex = conversation.messageNodes.lastIndex
+    // 投影层（openclaw-android-render-research P1）：未变节点复用旧实例，
+    // 流式 delta 只重组末尾项；配合稳定 key（3.1.12）跨同步不整列重组。
+    val messageNodes = rememberMessageNodes(conversation)
+    val lastMessageIndex = messageNodes.lastIndex
 
     Box(
         modifier = Modifier
@@ -317,7 +320,7 @@ private fun ChatListNormal(
                     .hazeSource(state = hazeState),
             ) {
             itemsIndexed(
-                items = conversation.messageNodes,
+                items = messageNodes,
                 key = { index, item -> item.id },
             ) { index, node ->
                 Column {
