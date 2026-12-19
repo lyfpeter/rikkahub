@@ -35,7 +35,8 @@ class LyfclawHistoryDedupTest {
         )
         val out = run(items)
         assertEquals(1, out.size)
-        assertEquals("bot:1:conv:a", out.single().sessionId)
+        // 归属取更新会话（b 的会话最新 epoch 更大），旧会话 a 的重复副本让位
+        assertEquals("bot:1:conv:b", out.single().sessionId)
     }
 
     @Test
@@ -73,5 +74,34 @@ class LyfclawHistoryDedupTest {
             SessionMessage("bot:1:conv:b", 0, 1001.0, msg(MessageRole.USER, "问题乙")),
         )
         assertEquals(2, run(items).size)
+    }
+
+    @Test
+    fun `重复副本归属更新会话旧副本被删 - 修只有回答没有问题`() {
+        // 事故形状（2026-12-19）：grp 旧裸键 + 新 # 键两份会话，旧副本消息时间早。
+        // 旧算法保留先见者（旧副本），把新副本里的真实提问全删 ⇒ 同步完成后窗口
+        // 只剩答案。新算法归属更新会话，新副本的用户提问保留。
+        val old = "bot:1:conv:grp-x"
+        val new = "bot:1:conv:grp-x#1796821507"
+        val items = listOf(
+            // 旧会话（最新 epoch=1001）
+            SessionMessage(old, 0, 1000.0, msg(MessageRole.USER, "在吗")),
+            SessionMessage(old, 1, 1000.5, msg(MessageRole.ASSISTANT, "在的")),
+            SessionMessage(old, 2, 1001.0, msg(MessageRole.USER, "今天北京天气")),
+            // 新会话（最新 epoch=2000）
+            SessionMessage(new, 0, 1500.0, msg(MessageRole.USER, "在吗")),
+            SessionMessage(new, 1, 1501.0, msg(MessageRole.ASSISTANT, "在的")),
+            SessionMessage(new, 2, 2000.0, msg(MessageRole.USER, "今天北京天气")),
+        )
+        val out = run(items)
+        // 三个签名（在吗/在的/今天北京天气）全部归属更新会话 new：旧副本三条全删，
+        // new 三条保留；输出按时间线排序（new 的消息本身就晚于 old）
+        assertEquals(3, out.size)
+        assertEquals(listOf(new, new, new), out.map { it.sessionId })
+        assertEquals(
+            listOf("在吗", "在的", "今天北京天气"),
+            out.map { textOf(it.message) },
+        )
+        assertEquals(0, out.count { it.sessionId == old })
     }
 }
