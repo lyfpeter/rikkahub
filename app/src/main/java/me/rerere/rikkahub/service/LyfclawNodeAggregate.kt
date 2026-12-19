@@ -236,7 +236,11 @@ internal object LyfclawNodeAggregate {
         }
     }
 
+    // epoch → LocalDateTime 必须转**本地时区**：UIMessage.createdAt 无时区语义，
+    // UI（toMessageTimeString）只格式化不做换算。此前写死 UTC ⇒ 同步回来的
+    // 消息时间比本地慢 8 小时（北京 11:14 显示 03:14）；本地发送的消息走
+    // Clock.System.now()（本地时区）正常，只有 lyfclaw 同步消息受影响。
     private fun epochToInstant(epoch: Double): kotlinx.datetime.LocalDateTime =
         Instant.fromEpochMilliseconds((epoch * 1000).toLong())
-            .toLocalDateTime(TimeZone.UTC)
+            .toLocalDateTime(TimeZone.currentSystemDefault())
 }

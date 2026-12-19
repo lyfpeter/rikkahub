@@ -2416,7 +2416,9 @@ class ChatService(
         return session.state.value.messageNodes
             .flatMap { it.messages }
             .filter { it.role == MessageRole.ASSISTANT }
-            .maxOfOrNull { it.createdAt._toInstant(TimeZone.UTC).toEpochMilliseconds() / 1000.0 }
+            // 与 LyfclawNodeAggregate.epochToInstant 对称：createdAt 现按本地时区生成，
+            // 逆转换必须同口径（此前两者都写死 UTC 恰好对称；只改一侧会偏 8 小时）
+            .maxOfOrNull { it.createdAt._toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds() / 1000.0 }
     }
 
     /** 当前 user 轮次之后的 assistant 消息（尾段），用于合并去重。 */
