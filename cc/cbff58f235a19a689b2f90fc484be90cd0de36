@@ -1,0 +1,26 @@
+app/src/test/java/me/rerere/rikkahub/ui/pages/chat/ChatTimelineProjectionTest.kt
+  s_385887ce6b7f99::t_ee656b222312ca 1-75
+  s_385887ce6b7f99::t_572ef0e2e8fa9a 76-78
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatTimelineProjection.kt
+  s_385887ce6b7f99::t_1b68544bcbcb14 1-74
+  s_385887ce6b7f99::t_c661efbed679e5 75-77
+  s_385887ce6b7f99::t_41c6e7b843dafd 78-82
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
+  s_385887ce6b7f99::t_78bfa9690afd70 283-286,323
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "cccbff58f235a19a689b2f90fc484be90cd0de36",
+  "prompts": {},
+  "sessions": {
+    "s_385887ce6b7f99": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23e4f332-89ae-4e43-8517-cd6f40f8d6a4",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
