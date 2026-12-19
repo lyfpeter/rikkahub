@@ -225,10 +225,15 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
             null
         },
         onClick = { showResult = true },
-        content = if (hasExtraContent) {
+        content = if (hasExtraContent || (tool.isExecuted && tool.output.any { it is UIMessagePart.Text })) {
             {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     renderer.Summary(context)
+                    // 内联终端框（openclaw-android-render-research P2）：展开步骤就地看
+                    // 文本输出，不必点开底部弹层；弹层仍是完整版入口（onClick 不变）
+                    if (tool.isExecuted) {
+                        ToolTerminalOutput(parts = tool.output)
+                    }
                     if (images.isNotEmpty()) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
