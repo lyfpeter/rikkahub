@@ -1,0 +1,20 @@
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ToolTerminalOutput.kt
+  s_385887ce6b7f99::t_1b53038dd8e171 1-80
+  s_385887ce6b7f99::t_e7e1ae49a7d35b 81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "ea59f2e8b5a83af39c4d8f96d9ec017c0ef1794b",
+  "prompts": {},
+  "sessions": {
+    "s_385887ce6b7f99": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23e4f332-89ae-4e43-8517-cd6f40f8d6a4",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
