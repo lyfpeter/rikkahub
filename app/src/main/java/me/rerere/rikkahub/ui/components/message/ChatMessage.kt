@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
@@ -473,9 +474,16 @@ private fun MessagePartsBlock(
                                     role = role,
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = settings.displaySetting.bubbleOpacity),
                                     onClick = { onUserMessageClick?.invoke() },
-                                    // 用户气泡不占满整行，和助手的回复错开
+                                    // 用户气泡不占满整行，和助手的回复错开；
+                                    // 宽度上限 78%（openclaw chatBubbleWidthFraction 对齐），
+                                    // 长文本也会给对面留出视觉通道
                                     modifier = Modifier
                                         .padding(start = 24.dp)
+                                        .layout { measurable, constraints ->
+                                            val maxW = (constraints.maxWidth * 0.78f).toInt().coerceAtLeast(0)
+                                            val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = maxW))
+                                            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                                        }
                                         .animateContentSize(),
                                 ) {
                                     MarkdownBlock(
