@@ -48,9 +48,14 @@ internal object LyfclawNodeAggregate {
         parseEpoch: (String?) -> Double?,
         isMeaningful: (List<UIMessagePart>) -> Boolean,
         log: (String) -> Unit = {},
-    ): List<Pair<Double, UIMessage>> {
+        nodeSource: NodeSource? = null,
+    ): List<LyfclawCandidate> {
         val messages = node?.get("messages")?.jsonArray ?: return emptyList()
-        val out = mutableListOf<Pair<Double, UIMessage>>()
+        // node 级身份（含 conv 键与 seq）：node id 缺失 / 形状漂移 → null（回退路径）。
+        // 身份只是附加数据，不改变聚合行为（任务 rikka-identity-dedup S2）。
+        val nodeIdRaw = node?.get("id")?.jsonPrimitive?.contentOrNull
+        val nodeIdentity = nodeSource?.let { LyfclawMessageIdParser.fromNodeId(nodeIdRaw, it) }
+        val out = mutableListOf<LyfclawCandidate>()
         var pendingAssistant = mutableListOf<JsonObject>()
         var pendingEpoch: Double? = null
 
@@ -62,11 +67,24 @@ internal object LyfclawNodeAggregate {
             if (msgs.isEmpty() || maxEpoch == null) return
             aggregate(msgs, mapPart, parseEpoch)?.let { parts ->
                 if (isMeaningful(parts)) {
-                    out.add(maxEpoch to UIMessage(
-                        id = Uuid.random(),
-                        role = MessageRole.ASSISTANT,
-                        parts = parts,
-                        createdAt = epochToInstant(maxEpoch),
+                    // 聚合身份：node 级优先（快照重拉 key 稳定）；node id 缺失时退到
+                    // 成员行 id 集合（快照域）。两者皆无 → null（调用方走内容签名回退）。
+                    val memberIds = msgs.mapNotNull {
+                        LyfclawMessageIdParser.fromMessageId(it["id"]?.jsonPrimitive?.contentOrNull)
+                            ?.memberRowIds?.singleOrNull()
+                    }.toSet()
+                    val identity = nodeIdentity
+                        ?: memberIds.takeIf { it.isNotEmpty() }
+                            ?.let { LyfclawMessageIdentity(LyfclawMessageIdentity.Kind.NODE_AGG, "agg:${it.sorted()}") }
+                    out.add(LyfclawCandidate(
+                        epoch = maxEpoch,
+                        message = UIMessage(
+                            id = Uuid.random(),
+                            role = MessageRole.ASSISTANT,
+                            parts = parts,
+                            createdAt = epochToInstant(maxEpoch),
+                        ),
+                        identity = identity?.copy(memberRowIds = memberIds),
                     ))
                 }
             }
@@ -103,11 +121,18 @@ internal object LyfclawNodeAggregate {
                         placeholder
                     }
                     if (finalParts.isEmpty()) continue
-                    out.add(epoch to UIMessage(
-                        id = Uuid.random(),
-                        role = MessageRole.USER,
-                        parts = finalParts,
-                        createdAt = epochToInstant(epoch),
+                    out.add(LyfclawCandidate(
+                        epoch = epoch,
+                        message = UIMessage(
+                            id = Uuid.random(),
+                            role = MessageRole.USER,
+                            parts = finalParts,
+                            createdAt = epochToInstant(epoch),
+                        ),
+                        // 快照行 id（A 域）；实时帧的 msg_user_N 解析为 null → 回退
+                        identity = LyfclawMessageIdParser.fromMessageId(
+                            msg["id"]?.jsonPrimitive?.contentOrNull,
+                        ),
                     ))
                 }
                 "assistant" -> {

@@ -26,6 +26,7 @@ internal data class SessionMessage(
     val index: Int,
     val epoch: Double,
     val message: UIMessage,
+    val identity: LyfclawMessageIdentity? = null,
 )
 
 internal object LyfclawHistoryDedup {
@@ -34,6 +35,7 @@ internal object LyfclawHistoryDedup {
         items: List<SessionMessage>,
         textOf: (UIMessage) -> String,
         mediaSigOf: (List<UIMessagePart>) -> String,
+        log: (String) -> Unit = {},
     ): List<SessionMessage> {
         // 每个会话的最新 epoch：签名撞车时副本归属更新的一方。
         val sessionNewest = HashMap<String, Double>()
@@ -50,17 +52,53 @@ internal object LyfclawHistoryDedup {
                 .thenBy { it.index },
         )
         // 第一遍：按「新会话优先」的顺序登记每个签名的归属会话。
-        val sigOwner = HashMap<String, String>()
+        // 身份裁决（任务 rikka-identity-dedup S3）：签名撞车时**同身份（同 DB 行/
+        // 同 node）**才是「同一消息的副本」，按会话活跃度归属；身份不同（各自真实
+        // 发言，如连问两遍、不同会话里的同名问题）一律保留——内容签名只用于发现
+        // 候选，不构成删除依据（"Equal text is not message identity"）。
+        // 无身份行退化回旧行为（按签名归属），不引入新删除路径。
+        class SigOwner(var sessionId: String, val identity: LyfclawMessageIdentity?)
+        val sigOwner = HashMap<String, SigOwner>()
+        val identityOwner = HashMap<LyfclawMessageIdentity, String>()
         for (item in bySessionNewest) {
             val sig = signature(item.message, textOf, mediaSigOf) ?: continue
-            if (sig !in sigOwner) sigOwner[sig] = item.sessionId
+            val id = item.identity
+            if (id != null) {
+                // 身份已登记给别的会话 = 同一 DB 行的跨会话副本 → 副本归属裁决
+                val ownerById = identityOwner[id]
+                if (ownerById == null) {
+                    identityOwner[id] = item.sessionId
+                    sigOwner[sig] = SigOwner(item.sessionId, id)
+                } else if (sigOwner[sig] == null || sigOwner[sig]!!.sessionId == ownerById) {
+                    sigOwner[sig] = SigOwner(ownerById, id)
+                }
+                continue
+            }
+            if (sig !in sigOwner) sigOwner[sig] = SigOwner(item.sessionId, null)
         }
-        // 第二遍：输出仍按时间线稳定排序，仅当签名归属本会话或无签名时保留。
+        // 第二遍：输出按时间线稳定排序。保留条件：
+        // - 无签名 → 保留；
+        // - 候选有身份：身份归属本会话 → 保留；身份没登记（先见者无身份被身份行
+        //   覆盖签名的反例）→ 保留（证据不足不删）；身份归属他会话 → 该行是旧副本，
+        //   park 记账后由归属方代表同一身份；
+        // - 候选无身份但签名登记方带身份（旧副本无 id、新副本有 id 等）→ 保留
+        //   （宁可多留，不猜）。
         return items
             .sortedWith(compareBy({ it.epoch }, { it.sessionId }, { it.index }))
             .filter { item ->
                 val sig = signature(item.message, textOf, mediaSigOf) ?: return@filter true
-                sigOwner[sig] == item.sessionId
+                val owner = sigOwner[sig] ?: return@filter true
+                val id = item.identity
+                if (id != null) {
+                    val owned = identityOwner[id] == item.sessionId
+                    if (!owned) {
+                        log("history-dedup: 副本让位 sig=$sig identity=$id 保留会话=${identityOwner[id]}")
+                    }
+                    owned
+                } else {
+                    // 无身份候选：仅当签名归属也无身份（双方都退化为内容签名）时沿用旧裁决
+                    owner.identity == null && owner.sessionId == item.sessionId
+                }
             }
     }
 

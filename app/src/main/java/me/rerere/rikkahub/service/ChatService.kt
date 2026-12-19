@@ -1168,8 +1168,9 @@ class ChatService(
                 parseEpochSeconds(raw) ?: 0.0
             },
             isMeaningful = { true },
+            nodeSource = NodeSource.REALTIME,
         )
-        return candidates.lastOrNull { it.second.role == MessageRole.ASSISTANT }?.second?.parts
+        return candidates.lastOrNull { it.message.role == MessageRole.ASSISTANT }?.message?.parts
             ?: emptyList()
     }
 
@@ -1429,14 +1430,21 @@ class ChatService(
         // 跨会话去重 + 稳定排序（同秒按 sessionId + 原序号），再合成时间线。
         val merged = perSession.flatMapIndexed { idx, list ->
             val sid = summaries[idx].id
-            list.mapIndexed { i, (epoch, msg) ->
-                SessionMessage(sessionId = sid, index = i, epoch = epoch, message = msg)
+            list.mapIndexed { i, cand ->
+                SessionMessage(
+                    sessionId = sid,
+                    index = i,
+                    epoch = cand.epoch,
+                    message = cand.message,
+                    identity = cand.identity,
+                )
             }
         }
         val timeline = LyfclawHistoryDedup.dedupAndSort(
             merged,
             textOf = ::lyfclawMessageText,
             mediaSigOf = ::lyfclawMediaSignature,
+            log = { Log.i(TAG, "syncLyfclawBotHistory: $it") },
         )
         if (timeline.size != merged.size) {
             Log.i(TAG, "syncLyfclawBotHistory: 跨会话去重 ${merged.size - timeline.size} 条（原 ${merged.size}）")
@@ -1700,7 +1708,7 @@ class ChatService(
     }
 
     /** 缓存的快照 JSON 原文 → 消息列表；解析失败（不应当发生）视为空并丢弃缓存条目。 */
-    private fun parseCachedSnapshot(json: String): List<Pair<Double, UIMessage>> {
+    private fun parseCachedSnapshot(json: String): List<LyfclawCandidate> {
         val payload = runCatching {
             me.rerere.rikkahub.utils.JsonInstant.parseToJsonElement(json) as? JsonObject
         }.getOrNull()
@@ -1725,7 +1733,7 @@ class ChatService(
      * 与实时 node_update 形状一致；不再逐条拆分（原先一轮 3 迭代回拉成 4-5 条独立
      * 气泡：bash 卡、send_file 卡、最终回复各自裸露）。
      */
-    private fun collectSnapshotMessages(payload: JsonObject?): List<Pair<Double, UIMessage>> {
+    private fun collectSnapshotMessages(payload: JsonObject?): List<LyfclawCandidate> {
         val nodes = payload?.get("conversation")?.jsonObject?.get("messageNodes")?.jsonArray
             ?: return emptyList()
         return nodes.flatMap { el ->
@@ -1735,6 +1743,7 @@ class ChatService(
                 parseEpoch = ::parseEpochSeconds,
                 isMeaningful = ::lyfclawPartsMeaningful,
                 log = { Log.w(TAG, "snapshot: $it") },
+                nodeSource = NodeSource.SNAPSHOT,
             )
         }
     }
@@ -1814,11 +1823,11 @@ class ChatService(
                     }
                     if (watermarkAfter != null && watermarkAfter != watermarkBefore) {
                         // 取最新一条消息的预览
-                        val newest = candidates.maxByOrNull { it.first }
+                        val newest = candidates.maxByOrNull { it.epoch }
                         if (newest != null) {
-                            val preview = newest.second.parts
+                            val preview = newest.message.parts
                                 .filterIsInstance<me.rerere.ai.ui.UIMessagePart.Text>()
-                                .joinToString("") { it.text }
+                                .joinToString("") { part -> part.text }
                                 .take(100)
                             if (preview.isNotBlank()) {
                                 onNewMessage(preview)
@@ -2160,7 +2169,7 @@ class ChatService(
      */
     private suspend fun mergeLyfclawMessages(
         conversationId: Uuid,
-        candidates: List<Pair<Double, UIMessage>>,
+        candidates: List<LyfclawCandidate>,
     ) {
         if (candidates.isEmpty()) return
         val mergeLock = lyfclawMergeLocks.computeIfAbsent(conversationId) { Mutex() }
@@ -2254,7 +2263,7 @@ class ChatService(
     private suspend fun doMergeLyfclawMessages(
         conversationId: Uuid,
         session: ConversationSession,
-        candidates: List<Pair<Double, UIMessage>>,
+        candidates: List<LyfclawCandidate>,
     ) {
         val incarnation = session.incarnation
         // 水位统一用「Unix 秒（Double）」，候选键也是 Unix 秒。**绝不按字符串比较**：
@@ -2265,10 +2274,15 @@ class ChatService(
         // 同一回复可能同时由 node_update / snapshot / Bot 推送送达，时间戳还可能不同；
         // 文本/媒体相同即视为同一消息，先做批内去重。
         val seenBatch = HashSet<String>()
+        // 身份 upsert（任务 rikka-identity-dedup S4）：**身份相等才判同一**；
+        // 身份不同（或缺失）走内容签名回退。12-18/12-19 两次「误删 user 提问」
+        // 事故的根因就是内容签名在「连问两遍」「跨会话副本」场景吞真实消息。
+        val seenIdentity = HashSet<LyfclawMessageIdentity>()
         val deduped = candidates
             .filter { (_, msg) -> lyfclawPartsMeaningful(msg.parts) }
-            .sortedBy { it.first }
-            .filter { (epoch, msg) ->
+            .sortedBy { it.epoch }
+            .filter { (epoch, msg, identity) ->
+                if (identity != null && !seenIdentity.add(identity)) return@filter false
                 val text = normalizeMergeText(lyfclawMessageText(msg))
                 val toolIds = msg.parts.filterIsInstance<UIMessagePart.Tool>()
                     .joinToString(",") { it.toolCallId }
@@ -2284,7 +2298,10 @@ class ChatService(
         // 652/653 ⊂ 661、662/663 ⊂ 664）。逐条追加会把视频和正文拆成多条气泡；
         // 这里丢掉被同批更长正文完全覆盖的**纯文本**候选（带媒体/工具的行保留，
         // 媒体重复由上面的签名与尾段媒体比对兜住）。
-        val collapsed = deduped.filterNot { (_, msg) ->
+        val collapsed = deduped.filterNot { (_, msg, identity) ->
+            // 身份不同绝不互相覆盖（"Equal text is not message identity"）——只有
+            // **同身份**的续写中间态段才允许被更长终稿吞；无身份退回内容包含判定。
+            if (identity != null) return@filterNot false
             val text = normalizeMergeText(lyfclawMessageText(msg))
             if (text.isEmpty() || msg.parts.any { it !is UIMessagePart.Text }) return@filterNot false
             deduped.any { (_, other) ->
@@ -2295,7 +2312,7 @@ class ChatService(
             }
         }
         if (collapsed.isEmpty()) return
-        val newest = collapsed.maxOf { it.first }
+        val newest = collapsed.maxOf { it.epoch }
         // 当前 user 轮次之后的 assistant 消息：后续 Snapshot / node_update 再送同一回复时
         // 不得重复追加。node_update 每帧重新生成 createdAt，时间水位挡不住，必须按内容判重：
         // 工具 id / 正文 / 推理 / 媒体任一重叠即视为同一节点（见 LyfclawMergeText.isDuplicateOf）。
@@ -2307,8 +2324,8 @@ class ChatService(
             val localLastAssistantTs = localLastAssistantCreatedAt(session)
             if (localLastAssistantTs != null) {
                 val toAdd = collapsed
-                    .filter { it.first > localLastAssistantTs && !isDuplicateOfTail(it.second) }
-                    .sortedBy { it.first }
+                    .filter { it.epoch > localLastAssistantTs && !isDuplicateOfTail(it.message) }
+                    .sortedBy { it.epoch }
                 val targetWatermark = epochStr(maxOf(newest, localLastAssistantTs))
                 session.updateMetadata(
                     transform = { conv ->
@@ -2321,7 +2338,7 @@ class ChatService(
                             conv.copy(config = config.copy(lyfclawSyncedAt = nextWatermark))
                         } else {
                             conv.copy(
-                                messageNodes = conv.messageNodes + toAdd.map { it.second.toMessageNode() },
+                                messageNodes = conv.messageNodes + toAdd.map { it.message.toMessageNode() },
                                 config = config.copy(lyfclawSyncedAt = nextWatermark),
                             )
                         }
@@ -2348,8 +2365,8 @@ class ChatService(
             return
         }
         val toAdd = collapsed
-            .filter { it.first > watermark && !isDuplicateOfTail(it.second) }
-            .sortedBy { it.first }
+            .filter { it.epoch > watermark && !isDuplicateOfTail(it.message) }
+            .sortedBy { it.epoch }
         if (toAdd.isEmpty()) {
             // 全部是重复帧：不追加，但水位仍按服务端时间推进，避免每次 Snapshot 重扫。
             // 同样必须在 transform 内基于最新值取 max，防止并发写入被锁外旧值写低。
@@ -2377,7 +2394,7 @@ class ChatService(
                 val nextWatermark = maxEpoch(config.lyfclawSyncedAt, targetWatermark)
                     ?: targetWatermark
                 conv.copy(
-                    messageNodes = conv.messageNodes + toAdd.map { it.second.toMessageNode() },
+                    messageNodes = conv.messageNodes + toAdd.map { it.message.toMessageNode() },
                     config = config.copy(lyfclawSyncedAt = nextWatermark),
                 )
             },
@@ -2416,8 +2433,8 @@ class ChatService(
     private fun lyfclawToolSignature(msg: UIMessage): String = LyfclawMergeText.toolSignature(msg)
 
     /** 从全量快照 payload（`conversation.messageNodes[]`）里收集 assistant 消息候选。 */
-    private fun snapshotAssistantCandidates(payload: JsonObject?): List<Pair<Double, UIMessage>> {
-        return collectSnapshotMessages(payload).filter { it.second.role == MessageRole.ASSISTANT }
+    private fun snapshotAssistantCandidates(payload: JsonObject?): List<LyfclawCandidate> {
+        return collectSnapshotMessages(payload).filter { it.message.role == MessageRole.ASSISTANT }
     }
 
     /**
@@ -2425,13 +2442,14 @@ class ChatService(
      * 聚合（一轮一条，见 [LyfclawNodeAggregate]）。实时 node_update 本就单条 assistant
      * （形状不变形）；订阅流回放的 node（幂等回放帧）与服务端快照同形，同样受益。
      */
-    private fun nodeAssistantCandidates(node: JsonObject?): List<Pair<Double, UIMessage>> {
+    private fun nodeAssistantCandidates(node: JsonObject?): List<LyfclawCandidate> {
         return LyfclawNodeAggregate.candidates(
             node,
             mapPart = ::mapLyfclawPart,
             parseEpoch = ::parseEpochSeconds,
             isMeaningful = ::lyfclawPartsMeaningful,
-        ).filter { it.second.role == MessageRole.ASSISTANT }
+            nodeSource = NodeSource.REALTIME,
+        ).filter { it.message.role == MessageRole.ASSISTANT }
     }
 
     /** 当前 UTC 时刻的 Unix 秒字符串（与后端 `createdAt` 同形，可比）。 */

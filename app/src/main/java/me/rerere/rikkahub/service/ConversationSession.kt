@@ -244,10 +244,11 @@ class ConversationSession(
 
     // 生成期间收到的 lyfclaw 推送暂存于此，生成结束后 drain 并重试 merge
     // 键是消息的 Unix 秒（与后端 createdAt 同单位），见 ChatService 的水位归一说明。
-    val pendingLyfclawMerge = java.util.concurrent.ConcurrentLinkedQueue<Pair<Double, UIMessage>>()
+    // LyfclawCandidate（含持久身份）见 LyfclawMessageIdentity.kt。
+    internal val pendingLyfclawMerge = java.util.concurrent.ConcurrentLinkedQueue<LyfclawCandidate>()
 
-    fun drainPendingLyfclawMerge(): List<Pair<Double, UIMessage>> {
-        val drained = mutableListOf<Pair<Double, UIMessage>>()
+    internal fun drainPendingLyfclawMerge(): List<LyfclawCandidate> {
+        val drained = mutableListOf<LyfclawCandidate>()
         while (true) {
             val item = pendingLyfclawMerge.poll() ?: break
             drained.add(item)

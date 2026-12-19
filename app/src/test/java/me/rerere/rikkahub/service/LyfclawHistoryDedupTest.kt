@@ -25,7 +25,7 @@ class LyfclawHistoryDedupTest {
         m.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }
 
     private fun run(items: List<SessionMessage>) =
-        LyfclawHistoryDedup.dedupAndSort(items, ::textOf) { "" }
+        LyfclawHistoryDedup.dedupAndSort(items, ::textOf, { "" })
 
     @Test
     fun `跨会话相同消息只保留一条`() {

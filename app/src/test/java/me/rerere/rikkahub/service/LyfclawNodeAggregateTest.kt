@@ -79,8 +79,8 @@ class LyfclawNodeAggregateTest {
         )
         val out = candidates(node)
         assertEquals("user 直出 + 聚合单条 assistant", 2, out.size)
-        assertEquals(MessageRole.USER, out[0].second.role)
-        val assistant = out[1].second
+        assertEquals(MessageRole.USER, out[0].message.role)
+        val assistant = out[1].message
         assertEquals(MessageRole.ASSISTANT, assistant.role)
         assertEquals(
             "tool → media → text 的实时同形",
@@ -98,7 +98,7 @@ class LyfclawNodeAggregateTest {
         )
         val out = candidates(node)
         assertEquals(2, out.size)
-        val texts = out[1].second.parts.filterIsInstance<UIMessagePart.Text>()
+        val texts = out[1].message.parts.filterIsInstance<UIMessagePart.Text>()
         assertEquals("只留最长终稿", 1, texts.size)
         assertTrue(texts[0].text.contains("更多内容"))
     }
@@ -112,8 +112,8 @@ class LyfclawNodeAggregateTest {
         )
         val out = candidates(node)
         assertEquals(1, out.size)
-        assertEquals(MessageRole.ASSISTANT, out[0].second.role)
-        assertEquals(2, out[0].second.parts.size)
+        assertEquals(MessageRole.ASSISTANT, out[0].message.role)
+        assertEquals(2, out[0].message.parts.size)
     }
 
     @Test
@@ -125,7 +125,7 @@ class LyfclawNodeAggregateTest {
         )
         val out = candidates(node)
         assertEquals(2, out.size)
-        val assistant = out[1].second.parts
+        val assistant = out[1].message.parts
         assertEquals(3, assistant.size)
         assertTrue(assistant[0] is UIMessagePart.Tool)
         assertTrue(assistant[1] is UIMessagePart.Video)
@@ -140,7 +140,7 @@ class LyfclawNodeAggregateTest {
             msg("assistant", """[${textPart("终稿")}]""", "1797166389.5"),
         )
         val out = candidates(node)
-        assertEquals(1797166389.5, out.last().first, 0.001)
+        assertEquals(1797166389.5, out.last().epoch, 0.001)
     }
 
     @Test
@@ -159,7 +159,7 @@ class LyfclawNodeAggregateTest {
             msg("assistant", """[${textPart("回复乙内容互不包含其二")}]"""),
         )
         val out = candidates(node)
-        val texts = out[1].second.parts.filterIsInstance<UIMessagePart.Text>()
+        val texts = out[1].message.parts.filterIsInstance<UIMessagePart.Text>()
         assertEquals("互不包含时按序拼接，不丢信息", 2, texts.size)
     }
 
@@ -175,8 +175,8 @@ class LyfclawNodeAggregateTest {
         )
         val out = candidates(node)
         assertEquals("提问不能再整条消失", 2, out.size)
-        assertEquals(MessageRole.USER, out[0].second.role)
-        assertEquals("[图片]", (out[0].second.parts.single() as UIMessagePart.Text).text)
+        assertEquals(MessageRole.USER, out[0].message.role)
+        assertEquals("[图片]", (out[0].message.parts.single() as UIMessagePart.Text).text)
     }
 
     @Test
