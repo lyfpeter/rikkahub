@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -226,6 +227,12 @@ fun SettingAboutPage() {
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             ) {
                                 Text(stringResource(R.string.settings_about_check_update))
+                            }
+                            OutlinedButton(
+                                onClick = { me.rerere.rikkahub.utils.AppLogExporter.share(context) },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            ) {
+                                Text("导出应用日志")
                             }
                         }
                     }
