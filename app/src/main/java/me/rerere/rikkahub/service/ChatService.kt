@@ -1440,12 +1440,15 @@ class ChatService(
                 )
             }
         }
-        val timeline = LyfclawHistoryDedup.dedupAndSort(
+        val timeline0 = LyfclawHistoryDedup.dedupAndSort(
             merged,
             textOf = ::lyfclawMessageText,
             mediaSigOf = ::lyfclawMediaSignature,
             log = { Log.i(TAG, "syncLyfclawBotHistory: $it") },
         )
+        // 稳定 key（P1，openclaw-android-render-research）：身份派生 id——同一条消息
+        // 跨多次全量导入 node.id 不变，LazyColumn(key=node.id) 不再整列重组/丢滚动位置。
+        val timeline = timeline0.map { it.withStableId() }
         if (timeline.size != merged.size) {
             Log.i(TAG, "syncLyfclawBotHistory: 跨会话去重 ${merged.size - timeline.size} 条（原 ${merged.size}）")
         }
@@ -2326,6 +2329,7 @@ class ChatService(
                 val toAdd = collapsed
                     .filter { it.epoch > localLastAssistantTs && !isDuplicateOfTail(it.message) }
                     .sortedBy { it.epoch }
+                    .map { it.withStableId() }
                 val targetWatermark = epochStr(maxOf(newest, localLastAssistantTs))
                 session.updateMetadata(
                     transform = { conv ->
@@ -2367,6 +2371,7 @@ class ChatService(
         val toAdd = collapsed
             .filter { it.epoch > watermark && !isDuplicateOfTail(it.message) }
             .sortedBy { it.epoch }
+            .map { it.withStableId() }
         if (toAdd.isEmpty()) {
             // 全部是重复帧：不追加，但水位仍按服务端时间推进，避免每次 Snapshot 重扫。
             // 同样必须在 transform 内基于最新值取 max，防止并发写入被锁外旧值写低。

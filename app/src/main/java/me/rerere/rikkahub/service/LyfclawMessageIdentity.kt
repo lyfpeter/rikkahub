@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.service
 
+import kotlin.uuid.Uuid
+
 /**
  * lyfclaw 同步消息的**持久身份**（2026-12-19 任务 rikka-identity-dedup，openclaw 对齐：
  * "Equal text is not message identity"）。
@@ -81,4 +83,34 @@ internal data class LyfclawCandidate(
     val identity: LyfclawMessageIdentity? = null,
 ) {
     fun toPairCompat(): Pair<Double, me.rerere.ai.ui.UIMessage> = epoch to message
+
+    /**
+     * 稳定 UI key（任务 openclaw-android-render-research P1）：有身份时用身份派生
+     * UUIDv5 风格 id（同一条消息跨多次同步/重拉 key 不变），LazyColumn 的
+     * `itemsIndexed(key=node.id)` 不再因 `Uuid.random()` 每次重建而整列重组、
+     * 丢滚动位置与项动画（openclaw 同思路：chatTimelineItemKey = "message:${id}"，
+     * ChatTimeline.kt:462）。无身份保持原 id（不猜）。
+     */
+    fun withStableId(): LyfclawCandidate {
+        val ident = identity ?: return this
+        val seed = when {
+            ident.kind == LyfclawMessageIdentity.Kind.SNAPSHOT_ROW && ident.memberRowIds.size == 1 ->
+                "lyfclaw-snapshot-row:" + ident.memberRowIds.single()
+            ident.kind == LyfclawMessageIdentity.Kind.NODE_AGG ||
+                ident.kind == LyfclawMessageIdentity.Kind.REALTIME_NODE ->
+                "lyfclaw-node:" + ident.kind.name + ":" + ident.key
+            else -> return this
+        }
+        val stable = Uuid.parse(
+            java.util.UUID.nameUUIDFromBytes(seed.toByteArray(Charsets.UTF_8)).toString(),
+        )
+        return copy(message = message.copy(id = stable))
+    }
 }
+
+/** 快照时间线项的稳定化：身份派生 id（无身份不动）。 */
+internal fun SessionMessage.withStableId(): SessionMessage = copy(message = message.copy(
+    id = LyfclawCandidate(0.0, message, identity).withStableId().message.id.takeIf {
+        identity != null
+    } ?: message.id,
+))
