@@ -213,6 +213,7 @@ fun ChatDrawerContent(
 
     val updateCheckDisabledUntil = settings.displaySetting.updateCheckDisabledUntilEpochMillis
     val updateState by vm.updateState.collectAsStateWithLifecycle()
+    val updateDownloadState by vm.updateChecker.downloadState.collectAsStateWithLifecycle()
     var updateChecksEnabled by remember(updateCheckDisabledUntil) {
         mutableStateOf(updateCheckDisabledUntil <= System.currentTimeMillis())
     }
@@ -241,6 +242,7 @@ fun ChatDrawerContent(
             if (updateChecksEnabled && !BuildConfig.IS_PLAY_STORE) {
                 UpdateCard(
                     state = updateState,
+                    downloadState = updateDownloadState,
                     onDownload = { vm.updateChecker.downloadUpdate(context, it) },
                 )
             }

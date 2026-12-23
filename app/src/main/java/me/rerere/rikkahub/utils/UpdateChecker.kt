@@ -1,10 +1,14 @@
 package me.rerere.rikkahub.utils
 
-import android.app.DownloadManager
 import android.content.Context
-import android.os.Environment
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.widget.Toast
-import androidx.core.net.toUri
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,21 +21,33 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.rerere.common.http.await
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.BuildConfig
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.service.LyfclawCapabilitiesClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val API_URL = "https://updates.rikka-ai.com/"
 
+/** 客户端「立即更新」的下载 / 安装状态（UpdateCard 据此展示进度并禁用重复点击）。 */
+sealed interface UpdateDownloadState {
+    data object Idle : UpdateDownloadState
+    data class Downloading(val fileName: String, val progress: Int) : UpdateDownloadState
+    data object Installing : UpdateDownloadState
+    data class Failed(val message: String) : UpdateDownloadState
+}
+
 class UpdateChecker(
     private val client: OkHttpClient,
-    appScope: AppScope,
+    private val appScope: AppScope,
     private val settingsStore: SettingsStore,
     private val capabilitiesClient: LyfclawCapabilitiesClient,
 ) {
@@ -39,6 +55,12 @@ class UpdateChecker(
 
     /** 手动刷新触发器：计数器自增即重查（「关于」页「检查更新」按钮用）。 */
     private val refreshTrigger = MutableStateFlow(0)
+
+    /** 安装包下载 / 拉起安装器的进度状态。 */
+    private val _downloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
+    val downloadState: StateFlow<UpdateDownloadState> = _downloadState
+
+    private val downloadInFlight = AtomicBoolean(false)
 
     /**
      * 更新检查源指纹：只在 lyfclaw 开关 / 地址 / token 或手动刷新变化时才改变，
@@ -119,34 +141,114 @@ class UpdateChecker(
         return json.decodeFromString<UpdateInfo>(response.body.string())
     }
 
+    /**
+     * 一键更新：应用内下载安装包（带进度）→ 拉起系统安装器。
+     *
+     * 不走系统 DownloadManager：那条路要求用户再去点通知栏才能安装，做不到「点更新按钮就更新」。
+     * 下载走应用内 OkHttp（带 Bearer 兜底；自托管直链本身是时效签名），落到应用缓存目录后用
+     * [FileProvider] 交给系统包安装器；未授予「安装未知应用」权限时先引导到系统设置页。
+     */
     fun downloadUpdate(context: Context, download: UpdateDownload) {
-        runCatching {
-            // lyfclaw 自托管下载端点走 require_user；DownloadManager 是独立系统进程，
-            // 不会带上 app 的 cookie/session，必须显式注入 Bearer，否则 401 → 「下载失败」。
-            val token = runCatching { settingsStore.settingsFlow.value.lyfclawToken }.getOrNull()
-            val request = DownloadManager.Request(download.url.toUri()).apply {
+        val appContext = context.applicationContext
+        if (!ensureInstallPermission(appContext)) return
+        if (!downloadInFlight.compareAndSet(false, true)) return
+        _downloadState.value = UpdateDownloadState.Downloading(download.name, 0)
+        appScope.launch(Dispatchers.IO) {
+            var file: File? = null
+            try {
+                val builder = Request.Builder().url(download.url)
+                val token = runCatching { settingsStore.settingsFlow.value.lyfclawToken }.getOrNull()
                 if (!token.isNullOrBlank()) {
-                    addRequestHeader("Authorization", "Bearer $token")
+                    builder.addHeader("Authorization", "Bearer $token")
                 }
-                // 设置下载时通知栏的标题和描述
-                setTitle(download.name)
-                setDescription("正在下载更新包...")
-                // 下载完成后通知栏可见
-                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                // 允许在移动网络和WiFi下下载
-                setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE)
-                // 设置文件保存路径
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, download.name)
-                // 允许下载的文件类型
-                setMimeType("application/vnd.android.package-archive")
+                client.newCall(builder.build()).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("HTTP ${response.code}")
+                    }
+                    val body = response.body ?: throw IllegalStateException("empty body")
+                    val dir = File(appContext.cacheDir, "updates").apply { mkdirs() }
+                    val safeName = File(download.name).name.ifBlank { "update.apk" }
+                    val target = File(dir, safeName)
+                    file = target
+                    val total = body.contentLength()
+                    var copied = 0L
+                    body.byteStream().use { input ->
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                copied += read
+                                val progress = if (total > 0) {
+                                    ((copied * 100) / total).toInt().coerceIn(0, 100)
+                                } else {
+                                    -1
+                                }
+                                _downloadState.value =
+                                    UpdateDownloadState.Downloading(download.name, progress)
+                            }
+                        }
+                    }
+                    if (copied <= 0L) throw IllegalStateException("empty download")
+                }
+                _downloadState.value = UpdateDownloadState.Installing
+                installApk(appContext, requireNotNull(file) { "download file missing" })
+                if (_downloadState.value is UpdateDownloadState.Installing) {
+                    _downloadState.value = UpdateDownloadState.Idle
+                }
+            } catch (e: Exception) {
+                _downloadState.value = UpdateDownloadState.Failed(e.message ?: "download failed")
+                runOnMain {
+                    Toast.makeText(appContext, "Failed to update", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                downloadInFlight.set(false)
             }
-            // 获取系统的DownloadManager
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(request)
-            // 你可以保存返回的downloadId到本地，以便后续查询下载进度或状态
-        }.onFailure {
-            Toast.makeText(context, "Failed to update", Toast.LENGTH_SHORT).show()
-            context.openUrl(download.url) // 跳转到下载页面
+        }
+    }
+
+    private fun ensureInstallPermission(appContext: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        if (appContext.packageManager.canRequestPackageInstalls()) return true
+        runOnMain {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.fromParts("package", appContext.packageName, null),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { appContext.startActivity(intent) }
+            Toast.makeText(
+                appContext,
+                appContext.getString(R.string.update_card_install_permission),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        return false
+    }
+
+    private fun installApk(appContext: Context, file: File) {
+        val uri = FileProvider.getUriForFile(
+            appContext,
+            "${appContext.packageName}.fileprovider",
+            file,
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runOnMain {
+            runCatching { appContext.startActivity(intent) }.onFailure {
+                _downloadState.value = UpdateDownloadState.Failed(it.message ?: "install failed")
+                Toast.makeText(appContext, "Failed to install update", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            Handler(Looper.getMainLooper()).post(block)
         }
     }
 }

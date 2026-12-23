@@ -209,6 +209,7 @@ fun SettingAboutPage() {
                     item {
                         val checker = koinInject<UpdateChecker>()
                         val updateState by checker.updateState.collectAsStateWithLifecycle()
+                        val updateDownloadState by checker.downloadState.collectAsStateWithLifecycle()
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -220,6 +221,7 @@ fun SettingAboutPage() {
                             )
                             UpdateCard(
                                 state = updateState,
+                                downloadState = updateDownloadState,
                                 onDownload = { checker.downloadUpdate(context, it) },
                             )
                             FilledTonalButton(

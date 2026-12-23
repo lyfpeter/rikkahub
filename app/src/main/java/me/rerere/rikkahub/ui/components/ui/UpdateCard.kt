@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -41,6 +43,7 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.useThrottle
 import me.rerere.rikkahub.utils.UiState
 import me.rerere.rikkahub.utils.UpdateDownload
+import me.rerere.rikkahub.utils.UpdateDownloadState
 import me.rerere.rikkahub.utils.UpdateInfo
 import me.rerere.rikkahub.utils.Version
 import me.rerere.rikkahub.utils.onError
@@ -54,6 +57,7 @@ import kotlin.time.toJavaInstant
 @Composable
 fun UpdateCard(
     state: UiState<UpdateInfo>,
+    downloadState: UpdateDownloadState,
     onDownload: (UpdateDownload) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -122,6 +126,46 @@ fun UpdateCard(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.heightIn(max = 200.dp)
                     )
+                    // 一键更新：点「立即更新」直接应用内下载并拉起系统安装器（不用再去点通知栏）
+                    val preferred = remember(info) {
+                        info.downloads.firstOrNull { it.name.contains("universal", ignoreCase = true) }
+                            ?: info.downloads.firstOrNull()
+                    }
+                    if (preferred != null) {
+                        val busy = downloadState is UpdateDownloadState.Downloading ||
+                            downloadState is UpdateDownloadState.Installing
+                        FilledTonalButton(
+                            onClick = { onDownload(preferred) },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = when (downloadState) {
+                                    is UpdateDownloadState.Downloading, UpdateDownloadState.Installing ->
+                                        stringResource(R.string.update_card_downloading)
+                                    else -> stringResource(R.string.update_card_update_now)
+                                }
+                            )
+                        }
+                        when (downloadState) {
+                            is UpdateDownloadState.Downloading -> {
+                                if (downloadState.progress in 0..100) {
+                                    LinearProgressIndicator(
+                                        progress = { downloadState.progress / 100f },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                            is UpdateDownloadState.Failed -> Text(
+                                text = downloadState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            else -> Unit
+                        }
+                    }
                 }
             }
         }
