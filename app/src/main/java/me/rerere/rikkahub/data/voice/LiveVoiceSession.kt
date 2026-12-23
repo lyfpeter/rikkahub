@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.voice
 
 import android.content.Context
+import android.media.AudioManager
 import androidx.compose.runtime.Stable
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,9 @@ interface LiveVoiceSessionApi : Closeable {
     /** 麦克风静音开关（true = 静音）。 */
     fun setMicMuted(muted: Boolean)
 
+    /** 音频输出路由（true = 扬声器外放，false = 听筒）。 */
+    fun setSpeakerOn(on: Boolean) {}
+
     /** 经 Live 事件通道回发文本（委托结果回填）；通道未开返回 false。 */
     fun sendEvent(text: String): Boolean
 }
@@ -73,6 +77,7 @@ class LiveVoiceSession(
 ) : LiveVoiceSessionApi {
 
     private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     /** WebRTC 的 OpenGL 上下文（硬件编解码；音频本可不用，但 factory 初始化要求非空）。 */
     private val eglBase: EglBase = EglBase.create()
@@ -271,6 +276,14 @@ class LiveVoiceSession(
         micTrack?.setEnabled(!muted)
     }
 
+    /** 音频输出路由（true = 扬声器外放，false = 听筒）。 */
+    override fun setSpeakerOn(on: Boolean) {
+        runCatching {
+            audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
+            audioManager?.isSpeakerphoneOn = on
+        }
+    }
+
     /** 经 Live 事件通道回发文本（委托结果回填）；通道未开 / 已关返回 false。 */
     override fun sendEvent(text: String): Boolean {
         val channel = eventsChannel ?: return false
@@ -298,6 +311,10 @@ class LiveVoiceSession(
         factory?.dispose()
         factory = null
         eglBase.release()
+        runCatching {
+            audioManager?.isSpeakerphoneOn = false
+            audioManager?.mode = AudioManager.MODE_NORMAL
+        }
     }
 
     private open class SdpObserverAdapter : SdpObserver {

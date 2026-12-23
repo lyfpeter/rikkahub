@@ -47,8 +47,10 @@ fun LiveVoiceStatusRow(
     phase: LiveVoiceSessionController.Phase,
     wavePhase: VoiceWavePhase,
     micMuted: Boolean,
+    speakerOn: Boolean,
     errorMessage: String?,
     onToggleMute: () -> Unit,
+    onToggleSpeaker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var elapsedSec by remember { mutableIntStateOf(0) }
@@ -81,6 +83,16 @@ fun LiveVoiceStatusRow(
             modifier = Modifier.weight(1f),
         )
         if (phase == LiveVoiceSessionController.Phase.Active) {
+            Text(
+                text = if (speakerOn) "听筒" else "扬声器",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (speakerOn) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    androidx.compose.ui.graphics.Color.Unspecified
+                },
+                modifier = Modifier.clickable { onToggleSpeaker() },
+            )
             Text(
                 text = if (micMuted) "取消静音" else "静音",
                 style = MaterialTheme.typography.labelLarge,

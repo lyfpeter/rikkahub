@@ -414,8 +414,10 @@ fun ChatInput(
                             phase = liveController.phase,
                             wavePhase = liveController.wavePhase,
                             micMuted = liveController.micMuted,
+                            speakerOn = liveController.speakerOn,
                             errorMessage = liveController.errorMessage,
                             onToggleMute = { liveController.toggleMute() },
+                            onToggleSpeaker = { liveController.toggleSpeaker() },
                             onDismiss = {
                                 liveController.stop()
                                 liveController.dismissError()

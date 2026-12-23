@@ -64,6 +64,10 @@ class LocalVoiceCallSession(
     @Volatile
     private var micMuted = false
 
+    /** 音频输出路由：默认 false = 听筒（与系统电话一致），用户可切换为扬声器。 */
+    @Volatile
+    private var speakerOn = false
+
     // ── 录音 ──────────────────────────────────────────────────────────
     private var audioRecord: AudioRecord? = null
     private var recordThread: Thread? = null
@@ -110,6 +114,7 @@ class LocalVoiceCallSession(
                 }
             }
             runCatching { audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION }
+            applyAudioRoute()
             startCapture()
             startPlaybackLoop()
         } catch (t: Throwable) {
@@ -120,6 +125,15 @@ class LocalVoiceCallSession(
 
     override fun setMicMuted(muted: Boolean) {
         micMuted = muted
+    }
+
+    override fun setSpeakerOn(on: Boolean) {
+        speakerOn = on
+        applyAudioRoute()
+    }
+
+    private fun applyAudioRoute() {
+        runCatching { audioManager?.isSpeakerphoneOn = speakerOn }
     }
 
     /** 本地协议不走 Live 事件通道；委托由服务端在 voice_call 流内直接完成。 */
@@ -146,6 +160,7 @@ class LocalVoiceCallSession(
         streamId = null
         runCatching { wsClient?.disconnect() }
         wsClient = null
+        runCatching { audioManager?.isSpeakerphoneOn = false }
         runCatching { audioManager?.mode = AudioManager.MODE_NORMAL }
     }
 

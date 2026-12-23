@@ -48,6 +48,10 @@ class LiveVoiceSessionController(
     var micMuted by mutableStateOf(false)
         private set
 
+    /** 音频输出路由（true = 扬声器外放，false = 听筒；默认听筒）。 */
+    var speakerOn by mutableStateOf(false)
+        private set
+
     /** 对方（Live 模型）播放电平（0..1 平滑包络；近端说话的 Listening 判定靠它）。 */
     var remoteLevel by mutableStateOf(0f)
         private set
@@ -171,6 +175,7 @@ class LiveVoiceSessionController(
         session?.close()
         session = null
         micMuted = false
+        speakerOn = false
         remoteLevel = 0f
         lastRemoteActiveAtMs = 0L
         phase = Phase.Idle
@@ -181,6 +186,13 @@ class LiveVoiceSessionController(
         if (phase != Phase.Active) return
         micMuted = !micMuted
         session?.setMicMuted(micMuted)
+    }
+
+    /** 切换听筒 / 扬声器（仅 Active 有意义；其余态静默忽略）。 */
+    fun toggleSpeaker() {
+        if (phase != Phase.Active) return
+        speakerOn = !speakerOn
+        session?.setSpeakerOn(speakerOn)
     }
 
     private fun fail(message: String) {

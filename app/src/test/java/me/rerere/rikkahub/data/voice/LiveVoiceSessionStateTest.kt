@@ -44,6 +44,7 @@ class LiveVoiceSessionStateTest {
         var startBehavior: suspend () -> Unit = {},
     ) : LiveVoiceSessionApi {
         var muted = false
+        var speaker = false
         var closed = false
         val sent = mutableListOf<String>()
         lateinit var onError: (String) -> Unit
@@ -52,6 +53,10 @@ class LiveVoiceSessionStateTest {
 
         override fun setMicMuted(muted: Boolean) {
             this.muted = muted
+        }
+
+        override fun setSpeakerOn(on: Boolean) {
+            speaker = on
         }
 
         override fun sendEvent(text: String): Boolean {
@@ -153,5 +158,26 @@ class LiveVoiceSessionStateTest {
         assertTrue("静音要传导到会话", fake.muted)
         controller.toggleMute()
         assertFalse(controller.micMuted)
+    }
+
+    @Test
+    fun `toggle speaker only in active`() = runTest(dispatcher) {
+        val fake = FakeSession()
+        val controller = controller(fake)
+
+        controller.toggleSpeaker() // Idle 态：忽略
+        assertFalse(controller.speakerOn)
+
+        controller.start()
+        advanceUntilIdle()
+        controller.toggleSpeaker()
+        assertTrue(controller.speakerOn)
+        assertTrue("扬声器切换要传导到会话", fake.speaker)
+        controller.toggleSpeaker()
+        assertFalse(controller.speakerOn)
+        assertFalse(fake.speaker)
+
+        controller.stop()
+        assertFalse(controller.speakerOn)
     }
 }
