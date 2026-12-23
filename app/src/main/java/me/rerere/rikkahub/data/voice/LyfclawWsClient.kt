@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import me.rerere.rikkahub.data.remote.LyfclawApiError
 import me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -76,8 +77,13 @@ class LyfclawWsClient(
             val ticket = fetchWsTicket(baseUrl, token)
             val wsUrl = buildWsUrl(baseUrl, ticket)
             val ready = CompletableDeferred<Unit>()
+            // 服务端 /ws 握手要求 Origin == Host（浏览器语义）；OkHttp 原生 WS 默认不带 Origin，
+            // 没有就会 4403 missing origin。这里按连接目标补一个同源 Origin。
             val ws = okHttpClient.newWebSocket(
-                Request.Builder().url(wsUrl).build(),
+                Request.Builder()
+                    .url(wsUrl)
+                    .header("Origin", originFor(baseUrl))
+                    .build(),
                 Listener(ready),
             )
             webSocket = ws
@@ -243,6 +249,17 @@ class LyfclawWsClient(
          * 这里只把 API 前缀剥掉再换 ws scheme。ticket 只含 `[A-Za-z0-9_-.]`
          * （服务端签发），无需 URL 编码。
          */
+        /** 由 baseUrl 生成与目标同 host[:port] 的 Origin（WS 握手 Origin==Host 栅栏用）。 */
+        fun originFor(baseUrl: String): String {
+            val url = normalizeLyfclawBaseUrl(baseUrl).toHttpUrlOrNull()
+                ?: return normalizeLyfclawBaseUrl(baseUrl).removeSuffix("/api").trimEnd('/')
+            val defaultPort = okhttp3.HttpUrl.defaultPort(url.scheme)
+            return buildString {
+                append(url.scheme).append("://").append(url.host)
+                if (url.port != defaultPort) append(':').append(url.port)
+            }
+        }
+
         fun buildWsUrl(baseUrl: String, ticket: String): String {
             val base = normalizeLyfclawBaseUrl(baseUrl)
                 .removeSuffix("/api")

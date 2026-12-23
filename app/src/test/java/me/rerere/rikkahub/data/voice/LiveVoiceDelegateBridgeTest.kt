@@ -36,6 +36,13 @@ class LiveVoiceDelegateBridgeTest {
         )
     }
 
+    @Test
+    fun `origin derives same host and port from base url`() {
+        assertEquals("http://192.168.1.7:8000", LyfclawWsClient.originFor("http://192.168.1.7:8000/api"))
+        assertEquals("https://a.example.com", LyfclawWsClient.originFor("https://a.example.com/api/"))
+        assertEquals("http://b.example.com", LyfclawWsClient.originFor("b.example.com")) // 缺协议补 http
+    }
+
     // ── parseDelegationRequest ──────────────────────────────────────────
 
     @Test
