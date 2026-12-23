@@ -299,8 +299,9 @@ fun ChatInput(
             return
         }
         if (live.phase == LiveVoiceSessionController.Phase.Error) {
+            // 错误态点电话按钮直接重拨：先清错误提示再继续 start（旧逻辑只 dismiss 后 return，
+            // 用户要点两次才能重连，表现为「点了没反应/连接不上」）。
             live.dismissError()
-            return
         }
         dictation.cancel()
         if (voiceInputMode) {
