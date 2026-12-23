@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -224,12 +223,6 @@ fun SettingAboutPage() {
                                 downloadState = updateDownloadState,
                                 onDownload = { checker.downloadUpdate(context, it) },
                             )
-                            FilledTonalButton(
-                                onClick = { checker.refresh() },
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                            ) {
-                                Text(stringResource(R.string.settings_about_check_update))
-                            }
                             OutlinedButton(
                                 onClick = { me.rerere.rikkahub.utils.AppLogExporter.share(context) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
