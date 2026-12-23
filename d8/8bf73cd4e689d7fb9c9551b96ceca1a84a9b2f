@@ -1,0 +1,19 @@
+app/src/main/java/me/rerere/rikkahub/service/LyfclawChatService.kt
+  s_c9b02af3629f7b::t_3e4cb76c84ec67 1065-1067,1070-1073,1082
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "d88bf73cd4e689d7fb9c9551b96ceca1a84a9b2f",
+  "prompts": {},
+  "sessions": {
+    "s_c9b02af3629f7b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3ea73177-5b7a-4858-93f8-c20ef4cc1b10",
+        "model": "unknown"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

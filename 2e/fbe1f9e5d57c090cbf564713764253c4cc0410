@@ -1,0 +1,19 @@
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
+  s_9ca93eac6ad2bc::t_6ec65a3fd30273 39,48,73,195-201,245-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "2efbe1f9e5d57c090cbf564713764253c4cc0410",
+  "prompts": {},
+  "sessions": {
+    "s_9ca93eac6ad2bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26e3a-9d24-7832-a15a-a20c9a2d9940",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

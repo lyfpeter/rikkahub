@@ -1,0 +1,41 @@
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
+  s_b4eacefb55dd24::t_05051c75dbfd53 54,140-141,153-159,198,292-316,329,399-402,404,407-415,421
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
+  s_b4eacefb55dd24::t_6df65c4a3f1d76 7,11-12,39,63,66,268-327,329-332,338-354
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt
+  s_b4eacefb55dd24::t_02c1d759c303f0 72,132
+app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageUsage.kt
+  s_b4eacefb55dd24::t_e673900f16d9c9 1-41
+app/src/main/java/me/rerere/rikkahub/ui/components/message/LyfclawWorkedSummary.kt
+  s_b4eacefb55dd24::t_eeed2572c517ca 1-71
+app/src/main/java/me/rerere/rikkahub/ui/pages/auth/LyfclawSchedulePage.kt
+  s_b4eacefb55dd24::t_883a415d555be6 5,22,86-90,178-195,424-497,689-696,720-753,760-767,783,785-789,792-797
+app/src/main/java/me/rerere/rikkahub/ui/pages/auth/LyfclawScheduleState.kt
+  s_b4eacefb55dd24::t_d296c6f2893517 1-72
+app/src/main/res/values-zh/strings.xml
+  s_b4eacefb55dd24::t_d9d0b9142a23a4 1926-1948
+app/src/main/res/values/strings.xml
+  s_b4eacefb55dd24::t_a27542011aa1f6 1931-1954
+app/src/test/java/me/rerere/rikkahub/ui/components/message/ChatMessageUsageTest.kt
+  s_b4eacefb55dd24::t_384772a82d05ba 1-78
+app/src/test/java/me/rerere/rikkahub/ui/components/message/LyfclawWorkedSummaryTest.kt
+  s_b4eacefb55dd24::t_4ebaacd745d58c 1-122
+app/src/test/java/me/rerere/rikkahub/ui/pages/auth/LyfclawScheduleStateTest.kt
+  s_b4eacefb55dd24::t_c238bfc9124d97 1-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "ce2a385eed72690ea3fc720c41c3fbf2551d4c92",
+  "prompts": {},
+  "sessions": {
+    "s_b4eacefb55dd24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e8f-2247-7231-bf8d-87866bac9b57",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

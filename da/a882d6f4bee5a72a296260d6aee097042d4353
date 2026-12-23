@@ -1,0 +1,22 @@
+app/src/test/java/me/rerere/rikkahub/service/LyfclawStableIdTest.kt
+  s_385887ce6b7f99::t_a10cb2c22e12d0 1-65
+app/src/main/java/me/rerere/rikkahub/service/LyfclawMessageIdentity.kt
+  s_385887ce6b7f99::t_cfb329eb24079b 3-4
+  s_385887ce6b7f99::t_5cf51cf8997041 86-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "daa882d6f4bee5a72a296260d6aee097042d4353",
+  "prompts": {},
+  "sessions": {
+    "s_385887ce6b7f99": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23e4f332-89ae-4e43-8517-cd6f40f8d6a4",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

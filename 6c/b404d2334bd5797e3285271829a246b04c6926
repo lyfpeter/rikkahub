@@ -1,0 +1,32 @@
+app/src/test/java/me/rerere/rikkahub/service/LyfclawMessageIdentityTest.kt
+  s_385887ce6b7f99::t_badda44db7ad29 1-62
+app/src/test/java/me/rerere/rikkahub/service/LyfclawIdentityDedupTest.kt
+  s_385887ce6b7f99::t_f8cbbbbd442905 1-129
+app/src/main/java/me/rerere/rikkahub/service/LyfclawMessageIdentity.kt
+  s_385887ce6b7f99::t_951695a1c7097f 1-72
+  s_385887ce6b7f99::t_e61acf094945b8 73-75
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_385887ce6b7f99::t_0a6e77b3300725 1171,1173,1433-1440,1447,1711,1736,1746,1826,1828,1830,2172,2266,2277-2280,2283-2285,2301-2304,2315,2327-2328,2341,2368-2369,2397,2436-2437,2445,2451-2452
+app/src/main/java/me/rerere/rikkahub/service/ConversationSession.kt
+  s_385887ce6b7f99::t_bb7ac2a7aafd36 247-248,250-251
+app/src/main/java/me/rerere/rikkahub/service/LyfclawHistoryDedup.kt
+  s_385887ce6b7f99::t_7ea9fe251becd7 29,38,55-62,65-77,79-85,90-101
+app/src/test/java/me/rerere/rikkahub/service/LyfclawNodeAggregateTest.kt
+  s_385887ce6b7f99::t_0604f99f9757db 82-83,101,115-116,128,143,162,178-179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "6cb404d2334bd5797e3285271829a246b04c6926",
+  "prompts": {},
+  "sessions": {
+    "s_385887ce6b7f99": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23e4f332-89ae-4e43-8517-cd6f40f8d6a4",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

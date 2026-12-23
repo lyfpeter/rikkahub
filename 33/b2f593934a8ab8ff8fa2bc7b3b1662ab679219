@@ -1,0 +1,29 @@
+app/src/test/java/me/rerere/rikkahub/service/LyfclawNodeAggregateTest.kt
+  s_59a9730f3e85a4::t_d15eae545f2bed 1-155
+app/src/main/java/me/rerere/rikkahub/service/LyfclawNodeAggregate.kt
+  s_59a9730f3e85a4::t_92f4586b08ec7e 49
+  s_59a9730f3e85a4::t_1e7888b4939e89 1-48,50-169
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_59a9730f3e85a4::t_8b92b87502d4e0 2176-2180,2182-2187
+  s_59a9730f3e85a4::t_701a4fda1cf8e0 1552-1555,1560-1566
+  s_59a9730f3e85a4::t_0c984dc46d0152 1069-1072,1075-1085
+  s_59a9730f3e85a4::t_16f84568088b64 2173
+app/build.gradle.kts
+  s_59a9730f3e85a4::t_643a052677f065 29-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "33b2f593934a8ab8ff8fa2bc7b3b1662ab679219",
+  "prompts": {},
+  "sessions": {
+    "s_59a9730f3e85a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3748669c-cf71-4f56-9dca-167ec208841d",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

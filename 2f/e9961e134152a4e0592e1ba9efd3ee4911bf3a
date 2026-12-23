@@ -1,0 +1,103 @@
+ai/src/main/java/me/rerere/ai/core/MessageRole.kt
+  s_b4eacefb55dd24::t_cdda29a919a3de 23-25
+ai/src/main/java/me/rerere/ai/util/FileEncoder.kt
+  s_b4eacefb55dd24::t_62764806c0038a 6,240
+ai/src/test/java/me/rerere/ai/ui/MessageToolMigrationTest.kt
+  s_b4eacefb55dd24::t_818075a71db326 18-19,49-50,59-60,91-92,98-99,119-120
+ai/src/test/java/me/rerere/ai/ui/ToolApprovalStateTest.kt
+  s_b4eacefb55dd24::t_424f285fc9b54b 10-15
+app/baselineprofile/src/main/java/me/rerere/baselineprofile/MockOpenAIServer.kt
+  s_b4eacefb55dd24::t_93ac70f918c570 81-82,111-112
+app/src/androidTest/java/me/rerere/rikkahub/data/sync/BackupManagerTest.kt
+  s_b4eacefb55dd24::t_2b7820b8ad310b 45-49,123-127,181-184
+app/src/androidTest/java/me/rerere/rikkahub/data/sync/DatabaseBackupTest.kt
+  s_b4eacefb55dd24::t_aa0bf7133cabe7 32-35
+app/src/main/java/me/rerere/rikkahub/data/db/dao/FavoriteDAO.kt
+  s_b4eacefb55dd24::t_43b64a3ae70c74 24-26
+app/src/main/java/me/rerere/rikkahub/data/db/entity/MessageNodeEntity.kt
+  s_b4eacefb55dd24::t_b4bd733d79c383 29
+app/src/main/java/me/rerere/rikkahub/data/export/ExportSerializer.kt
+  s_b4eacefb55dd24::t_bb9007a7c9a1a1 32,52-54,123,184
+app/src/main/java/me/rerere/rikkahub/data/files/FileUtils.kt
+  s_b4eacefb55dd24::t_862d3ec44041cf 125
+app/src/main/java/me/rerere/rikkahub/data/remote/ProxyConfig.kt
+  s_b4eacefb55dd24::t_855f3d01e53b18 4-7
+app/src/main/java/me/rerere/rikkahub/data/remote/RemoteFileStore.kt
+  s_b4eacefb55dd24::t_c8e7f98fe8256d 155-157
+app/src/main/java/me/rerere/rikkahub/data/remote/RikkaHubAPI.kt
+  s_b4eacefb55dd24::t_e81048bc2691ec 3
+app/src/main/java/me/rerere/rikkahub/data/sync/PendingRestore.kt
+  s_b4eacefb55dd24::t_a0a8a05b419fe1 122-125,170-172
+app/src/main/java/me/rerere/rikkahub/data/sync/s3/S3Client.kt
+  s_b4eacefb55dd24::t_52a5de68e0f71d 15
+app/src/main/java/me/rerere/rikkahub/data/sync/webdav/WebDavClient.kt
+  s_b4eacefb55dd24::t_56a1d243c43cf8 18,244-248
+app/src/main/java/me/rerere/rikkahub/data/sync/webdav/WebDavSync.kt
+  s_b4eacefb55dd24::t_259658d1c34270 9
+app/src/main/java/me/rerere/rikkahub/ui/activity/ShortcutHandlerActivity.kt
+  s_b4eacefb55dd24::t_94079f6be1d0a1 17-23
+app/src/main/java/me/rerere/rikkahub/ui/components/ui/permission/PermissionTypes.kt
+  s_b4eacefb55dd24::t_529f6f19d0c420 30,33,36
+app/src/main/java/me/rerere/rikkahub/ui/context/ToasterContext.kt
+  s_b4eacefb55dd24::t_e0e41b25a05a32 6
+app/src/main/java/me/rerere/rikkahub/ui/pages/debug/DebugVM.kt
+  s_b4eacefb55dd24::t_f2d4adf4c19aed 11-12,24
+app/src/main/java/me/rerere/rikkahub/ui/pages/favorite/FavoriteVM.kt
+  s_b4eacefb55dd24::t_9198c093f18352 11
+app/src/main/java/me/rerere/rikkahub/ui/theme/Color.kt
+  s_b4eacefb55dd24::t_c687f82bd21b3e 179-186
+app/src/main/java/me/rerere/rikkahub/ui/theme/CustomTheme.kt
+  s_b4eacefb55dd24::t_fd851823b74e64 30-34,40-44,51-55,70-74,77-81,84-88
+app/src/main/java/me/rerere/rikkahub/ui/theme/Type.kt
+  s_b4eacefb55dd24::t_8dcf89feb3f45b 17,78
+app/src/main/java/me/rerere/rikkahub/utils/StringUtils.kt
+  s_b4eacefb55dd24::t_9264ac665f0bb0 111-116
+app/src/test/java/me/rerere/rikkahub/data/model/ConversationToolCallsTest.kt
+  s_b4eacefb55dd24::t_230e62a44afa5d 61-64
+app/src/test/java/me/rerere/rikkahub/data/model/ConversationUpsertMessageTest.kt
+  s_b4eacefb55dd24::t_72312c25545986 20-25,50-53,65-68
+app/src/test/java/me/rerere/rikkahub/data/remote/RemoteFileStoreTest.kt
+  s_b4eacefb55dd24::t_b925ee3290ee82 217-225
+app/src/test/java/me/rerere/rikkahub/data/skills/BuiltinSkillsTest.kt
+  s_b4eacefb55dd24::t_9a78490e891c74 6,15-26
+app/src/test/java/me/rerere/rikkahub/data/skills/SkillPathsTest.kt
+  s_b4eacefb55dd24::t_ec0bf2fd200b0c 7-8
+app/src/test/java/me/rerere/rikkahub/data/sync/PendingRestoreTest.kt
+  s_b4eacefb55dd24::t_13412ade4f554d 19-21
+app/src/test/java/me/rerere/rikkahub/service/QueuedAttachmentCleanupTest.kt
+  s_b4eacefb55dd24::t_81f4faffbd6a13 23-25
+common/src/main/java/me/rerere/common/android/Logging.kt
+  s_b4eacefb55dd24::t_e743cc58b03576 40
+common/src/main/java/me/rerere/common/cache/PerKeyFileCacheStore.kt
+  s_b4eacefb55dd24::t_a3b3561bda95ad 15-18
+common/src/main/java/me/rerere/common/cache/SingleFileCacheStore.kt
+  s_b4eacefb55dd24::t_051d505da13f4c 15-19
+common/src/main/java/me/rerere/common/http/JsonExpression.kt
+  s_b4eacefb55dd24::t_1e628f007ef4af 69-81,96-115,117-138,172-178,181,183,324-327,338-341,407-411,431-433
+common/src/main/java/me/rerere/common/js/QuickJSFetch.kt
+  s_b4eacefb55dd24::t_5380c97fa67cbf 68-70
+document/src/main/java/me/rerere/document/DocxParser.kt
+  s_b4eacefb55dd24::t_c86cefb2e9c88b 345-347
+document/src/main/java/me/rerere/document/PptxParser.kt
+  s_b4eacefb55dd24::t_edb8629a6926f8 41,46-48,92-93
+ui/src/main/java/me/rerere/ui/charts/ChartScale.kt
+  s_b4eacefb55dd24::t_eb388302090547 80-82
+ui/src/main/java/me/rerere/ui/webview/WebViewLocalAssets.kt
+  s_b4eacefb55dd24::t_b2dc36aa8c9e24 36-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "2fe9961e134152a4e0592e1ba9efd3ee4911bf3a",
+  "prompts": {},
+  "sessions": {
+    "s_b4eacefb55dd24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e8f-2247-7231-bf8d-87866bac9b57",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

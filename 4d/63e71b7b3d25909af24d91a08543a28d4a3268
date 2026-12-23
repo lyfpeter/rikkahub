@@ -1,0 +1,31 @@
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_c8f86893c921b6::t_6dbd141ca90eb4 1730
+  s_c8f86893c921b6::t_0f2c23df3878b2 1723-1724
+  s_c8f86893c921b6::t_0dc3a6a415ed68 1768-1778,1780-1783,1787-1796
+  s_c8f86893c921b6::t_c254e5bc5f38ac 1263-1264,1266,1269,1273,1275,1300
+  s_c8f86893c921b6::t_4bedf28e7cfaae 1779,1784-1786
+  s_c8f86893c921b6::t_94290e51066e48 1829-1831,1833,1837
+  s_c8f86893c921b6::t_11797a783d21cb 1945-1958
+  s_c8f86893c921b6::t_6d4471b0358ffd 1298-1299
+  s_c8f86893c921b6::t_f043777ab174ff 1301
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
+  s_c8f86893c921b6::t_fdd4b10ff2b9c2 94-96,98-99,101-107,109-110
+  s_c8f86893c921b6::t_0ee130dcaf29fe 108
+  s_c8f86893c921b6::t_841330480442dc 25-26,28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "4d63e71b7b3d25909af24d91a08543a28d4a3268",
+  "prompts": {},
+  "sessions": {
+    "s_c8f86893c921b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2324b5b3-a8f0-41ce-9f66-aeb5bd79729a",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

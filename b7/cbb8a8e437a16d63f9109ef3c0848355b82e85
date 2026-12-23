@@ -1,0 +1,75 @@
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
+  s_50b59fda753c62::t_2f36bd18fa722c 363-372
+  s_50b59fda753c62::t_0ea161a9b328ad 373-376
+app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
+  s_50b59fda753c62::t_db416363165d18 504,818-874,876-892
+  s_50b59fda753c62::t_e9e09eb2a51e21 61
+  s_50b59fda753c62::t_6dc5c620ae3869 875
+  s_50b59fda753c62::t_80909ac91f6c3a 469-472,501-503
+app/src/main/java/me/rerere/rikkahub/ui/pages/auth/LyfclawAccountPage.kt
+  s_50b59fda753c62::t_152d844df99a2d 187-250
+  s_50b59fda753c62::t_02b2e8cdd4a458 5,12-13,16,18,26,37,39-41,50,61,63-64,68-78,84-85
+  s_50b59fda753c62::t_71f71a621bb9f5 62,65-67
+app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
+  s_50b59fda753c62::t_40d1a2095db615 521-526
+  s_50b59fda753c62::t_4858806dbc2e3b 107
+  s_50b59fda753c62::t_d3ce6443db4d11 682-685
+app/src/main/java/me/rerere/rikkahub/service/LyfclawChatService.kt
+  s_50b59fda753c62::t_d7cd60d0f36da6 454-485,492-517
+  s_50b59fda753c62::t_eaab6ea1d131a6 486-491
+  s_50b59fda753c62::t_c16819d74f5382 96-111
+  s_50b59fda753c62::t_d5660a850188e8 329-372
+  s_50b59fda753c62::t_56969a5e1d3e9f 275-328
+  s_50b59fda753c62::t_f5d9bea7c27a34 409-453
+  s_50b59fda753c62::t_f58cf5f448f8aa 16
+  s_50b59fda753c62::t_51ac69217452ff 373-408
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
+  s_50b59fda753c62::t_f795a196d0a0d1 248-262
+  s_50b59fda753c62::t_0390091bcaeaae 47
+app/src/main/java/me/rerere/rikkahub/service/LyfclawMention.kt
+  s_50b59fda753c62::t_fb4f0ed28bb590 1-82
+app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
+  s_50b59fda753c62::t_568fcd37744900 1256-1299
+app/src/main/res/values-zh/strings.xml
+  s_50b59fda753c62::t_03a82200173ae3 1847-1850
+app/src/main/res/values/strings.xml
+  s_50b59fda753c62::t_7c39bf1f3ddd90 1867-1870
+app/src/main/java/me/rerere/rikkahub/ui/hooks/ChatInputState.kt
+  s_50b59fda753c62::t_ccba23f4fd1e4a 7,11,19-25,39
+app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
+  s_50b59fda753c62::t_8a85b4604fd234 832-834,836
+  s_50b59fda753c62::t_ead1301a789e19 676-686,688-692
+  s_50b59fda753c62::t_97e956ac59b299 89
+  s_50b59fda753c62::t_1c74f325a47b0f 586
+  s_50b59fda753c62::t_adc82cd9857bf3 366,368
+  s_50b59fda753c62::t_a73f6d42b19763 31
+  s_50b59fda753c62::t_afb93c7e67ab79 367
+  s_50b59fda753c62::t_f22dc00347774c 587
+  s_50b59fda753c62::t_b00ff42e6c0448 75
+  s_50b59fda753c62::t_e173614fe1d348 365,369-371
+  s_50b59fda753c62::t_6f60b34f444752 687
+  s_50b59fda753c62::t_9a9b88f70cf0e7 814-824,826-831,835,837-908
+  s_50b59fda753c62::t_a5abee529258e7 403,418
+  s_50b59fda753c62::t_5f74c7529b60bb 825
+  s_50b59fda753c62::t_9b6a486b720af3 909-911
+app/src/main/java/me/rerere/rikkahub/ui/pages/auth/LyfclawWorkspacePage.kt
+  s_50b59fda753c62::t_2cb7fe8c0fa69c 35
+  s_50b59fda753c62::t_a4ca95b1908596 107
+  s_50b59fda753c62::t_ca0248ef11e926 1-34,36-106,108-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "b7cbb8a8e437a16d63f9109ef3c0848355b82e85",
+  "prompts": {},
+  "sessions": {
+    "s_50b59fda753c62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6277ec8d-1128-4fb6-9901-4ab2fe665c2d",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf37 <liyf37@chinatelecom.cn>"
+    }
+  }
+}

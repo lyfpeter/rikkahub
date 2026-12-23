@@ -1,0 +1,23 @@
+app/src/main/java/me/rerere/rikkahub/service/LyfclawCapabilitiesClient.kt
+  s_9ca93eac6ad2bc::t_aa55592a3a369d 77-84,309-325
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
+  s_9ca93eac6ad2bc::t_dbc2fb82889f29 3,35,45,199-200,204-205,249-250,253-254,256-257,259-265
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingVM.kt
+  s_9ca93eac6ad2bc::t_a224594107004e 11,15,36-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "0a6ba40b46c1fde7d2544c430ae937605f8c1aad",
+  "prompts": {},
+  "sessions": {
+    "s_9ca93eac6ad2bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26e3a-9d24-7832-a15a-a20c9a2d9940",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}

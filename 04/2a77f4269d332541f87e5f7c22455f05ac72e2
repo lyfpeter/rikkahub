@@ -1,0 +1,25 @@
+app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingAboutPage.kt
+  s_385887ce6b7f99::t_6ac0d4810eb99e 231-236
+  s_385887ce6b7f99::t_816f80551237aa 19
+app/src/main/java/me/rerere/rikkahub/utils/AppLogExporter.kt
+  s_385887ce6b7f99::t_f0039d1df08515 7
+  s_385887ce6b7f99::t_9bf16e12036d59 1-6,8-90
+app/build.gradle.kts
+  s_385887ce6b7f99::t_3e597e38d21052 30-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "042a77f4269d332541f87e5f7c22455f05ac72e2",
+  "prompts": {},
+  "sessions": {
+    "s_385887ce6b7f99": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23e4f332-89ae-4e43-8517-cd6f40f8d6a4",
+        "model": "glm-5.3"
+      },
+      "human_author": "liyf <798726869@qq.com>"
+    }
+  }
+}
