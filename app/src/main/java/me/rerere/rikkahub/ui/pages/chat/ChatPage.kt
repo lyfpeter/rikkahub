@@ -82,11 +82,13 @@ import me.rerere.hugeicons.stroke.MessageAdd01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.datastore.VoiceMode
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.voice.LiveVoiceSessionController
+import me.rerere.rikkahub.data.voice.LocalVoiceCallSession
 import me.rerere.rikkahub.data.voice.VoicePlaybackController
 import me.rerere.rikkahub.service.ChatError
 import me.rerere.rikkahub.service.LyfclawChatService
@@ -369,33 +371,54 @@ private fun ChatPageContent(
     // baseUrl/token 经 rememberUpdatedState 在真正拨号时读取最新值。
     val okHttpClient: okhttp3.OkHttpClient = koinInject()
     val isLyfclawLoggedIn = setting.isLyfclawLoggedIn
+    val voiceMode = setting.lyfclawVoiceMode
     val latestSetting by rememberUpdatedState(setting)
-    val liveVoiceController: LiveVoiceSessionController? = remember(okHttpClient, isLyfclawLoggedIn) {
+    val liveVoiceController: LiveVoiceSessionController? = remember(okHttpClient, isLyfclawLoggedIn, voiceMode) {
         if (!isLyfclawLoggedIn) {
             null
         } else {
             var controllerRef: LiveVoiceSessionController? = null
+            val requireLyfclawContext: () -> Pair<String, String> = {
+                me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(latestSetting.lyfclawBaseUrl) to
+                    (latestSetting.lyfclawToken ?: error("Not logged in to lyfclaw"))
+            }
             val wsClient = me.rerere.rikkahub.data.voice.LyfclawWsClient(
                 okHttpClient = okHttpClient,
-                requireContext = {
-                    me.rerere.rikkahub.data.remote.normalizeLyfclawBaseUrl(latestSetting.lyfclawBaseUrl) to
-                        (latestSetting.lyfclawToken ?: error("Not logged in to lyfclaw"))
-                },
+                requireContext = requireLyfclawContext,
             )
             val controller = LiveVoiceSessionController(
                 scope = scope,
                 sessionFactory = { onError ->
-                    me.rerere.rikkahub.data.voice.LiveVoiceSession(
-                        context = context,
-                        sdpExchange = { offer -> lyfclawChatService.exchangeLiveSdp(offer) },
-                        onError = onError,
-                        // 桥未就绪（Active 前后毫秒差）由 Controller 缓冲，不丢委托。
-                        onEvent = { raw -> controllerRef?.onLiveEvent(raw) },
-                        onRemoteLevel = { level -> controllerRef?.onRemoteLevel(level) },
-                    )
+                    if (voiceMode == VoiceMode.LIVE) {
+                        // GPT-Live WebRTC（需服务端配置 live provider / OpenAI key）
+                        me.rerere.rikkahub.data.voice.LiveVoiceSession(
+                            context = context,
+                            sdpExchange = { offer -> lyfclawChatService.exchangeLiveSdp(offer) },
+                            onError = onError,
+                            // 桥未就绪（Active 前后毫秒差）由 Controller 缓冲，不丢委托。
+                            onEvent = { raw -> controllerRef?.onLiveEvent(raw) },
+                            onRemoteLevel = { level -> controllerRef?.onRemoteLevel(level) },
+                        )
+                    } else {
+                        // 默认：本地语音栈实时通话（lyfclaw voice_call WS 流，无需 OpenAI key）
+                        LocalVoiceCallSession(
+                            context = context,
+                            okHttpClient = okHttpClient,
+                            requireContext = requireLyfclawContext,
+                            conversationId = conversation.id.toString(),
+                            botLabel = latestSetting.lyfclawBotLabel,
+                            onError = onError,
+                            onRemoteLevel = { level -> controllerRef?.onRemoteLevel(level) },
+                        )
+                    }
                 },
                 delegateBridgeFactory = {
-                    me.rerere.rikkahub.data.voice.LiveVoiceDelegateBridge(wsClient)
+                    if (voiceMode == VoiceMode.LIVE) {
+                        me.rerere.rikkahub.data.voice.LiveVoiceDelegateBridge(wsClient)
+                    } else {
+                        // 本地语音通话在服务端 voice_call 流内直接走 Agent 委托，无需 Live 委托桥
+                        null
+                    }
                 },
                 delegateContextProvider = {
                     conversation.id.toString() to latestSetting.lyfclawBotLabel
