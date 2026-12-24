@@ -8,6 +8,8 @@
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <!-- 语音通话切换听筒/扬声器：setMode / setSpeakerphoneOn / setCommunicationDevice 必需 -->
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <!-- 语音通话路由到蓝牙耳机（API 31+ startBluetoothSco / setCommunicationDevice 必需） -->
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
   <uses-permission
     android:name="android.permission.WRITE_EXTERNAL_STORAGE"
     android:maxSdkVersion="28" />

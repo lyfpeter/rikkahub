@@ -1,5 +1,10 @@
 package me.rerere.rikkahub.ui.components.ai
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -74,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -251,6 +257,10 @@ fun ChatInput(
     val voiceRecorder = rememberVoiceMessageRecorderState(transcribe = transcribeAudio)
     val asrPermission = rememberPermissionState(PermissionRecordAudio)
     PermissionManager(permissionState = asrPermission)
+    // 蓝牙耳机路由需 BLUETOOTH_CONNECT（API 31+）；拨号时按需申请，未授权不影响内置听筒/扬声器。
+    val btConnectLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
     var voiceInputMode by remember { mutableStateOf(false) }
     // Live 全双工（voice-live P2）：Talk 常驻主按钮，不再由设置里的语音模式门控
     val liveController = liveVoiceController
@@ -310,6 +320,12 @@ fun ChatInput(
         }
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { btConnectLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }
+        }
         live.start()
     }
 

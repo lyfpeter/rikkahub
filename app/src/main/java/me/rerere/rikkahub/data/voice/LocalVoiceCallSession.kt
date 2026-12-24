@@ -3,11 +3,13 @@ package me.rerere.rikkahub.data.voice
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -51,6 +53,10 @@ class LocalVoiceCallSession(
 
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+    /** 通话音频焦点：让系统把本通话当作活跃通信音频，音量键控制通话音量。 */
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { }
 
     private var wsClient: LyfclawWsClient? = null
     private var streamId: String? = null
@@ -126,6 +132,7 @@ class LocalVoiceCallSession(
                 }
             }
             VoiceAudioRoute.apply(audioManager, speakerOn)
+            requestAudioFocus()
             startCapture()
             VoiceAudioRoute.apply(audioManager, speakerOn)
             startPlaybackLoop()
@@ -172,7 +179,48 @@ class LocalVoiceCallSession(
         streamId = null
         runCatching { wsClient?.disconnect() }
         wsClient = null
+        abandonAudioFocus()
         VoiceAudioRoute.reset(audioManager)
+    }
+
+    /** 请求通话音频焦点（API 26+ 用 AudioFocusRequest，低版本回退旧接口）。 */
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setOnAudioFocusChangeListener(audioFocusListener)
+                    .build()
+                audioFocusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    audioFocusListener,
+                    AudioManager.STREAM_VOICE_CALL,
+                    AudioManager.AUDIOFOCUS_GAIN,
+                )
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusListener)
+            }
+        }
     }
 
     // ── 采集 ──────────────────────────────────────────────────────────
@@ -446,9 +494,10 @@ class LocalVoiceCallSession(
         const val PLAYING_LEVEL = 0.6f
         /** 服务端 speaking 但暂无音频（TTS 合成中/句间）的保持电平（高于 Speaking 判定阈 0.08）。 */
         const val SPEAKING_HOLD_LEVEL = 0.12f
-        /** 本地打断能量阈：听筒 / 扬声器（外放抬高防回声误触）。 */
-        const val BARGE_LEVEL_EARPIECE = 0.03f
-        const val BARGE_LEVEL_SPEAKER = 0.06f
+        /** 本地打断能量阈：听筒 / 扬声器。播放期通信模式 AEC/NS 会将近端语音压到
+         *  约 0.01~0.02 RMS（2026-12-24 实测），阈值须低于该值才能打断。 */
+        const val BARGE_LEVEL_EARPIECE = 0.012f
+        const val BARGE_LEVEL_SPEAKER = 0.02f
         /** 本地打断确认时长（ms）。 */
         const val BARGE_CONFIRM_MS = 200
     }
