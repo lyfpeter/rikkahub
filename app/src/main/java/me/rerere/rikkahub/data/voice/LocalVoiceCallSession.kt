@@ -68,6 +68,14 @@ class LocalVoiceCallSession(
     @Volatile
     private var speakerOn = false
 
+    /**
+     * 服务端当前是否处于「说话/处理中」（state phase=speaking）。
+     * 收到 speaking 后保持「回复中」电平，直到 listening/barge_in 且播放队列清空；
+     * 避免填充语播完到正文音频到达之间（TTS 合成中）电平掉 0 导致 UI 闪回「聆听中」。
+     */
+    @Volatile
+    private var serverSpeaking = false
+
     // ── 录音 ──────────────────────────────────────────────────────────
     private var audioRecord: AudioRecord? = null
     private var recordThread: Thread? = null
@@ -218,6 +226,10 @@ class LocalVoiceCallSession(
         val kind = item["kind"]?.jsonPrimitive?.contentOrNull ?: return
         when (kind) {
             "interrupt" -> interruptPlayback()
+            "state" -> {
+                val phase = item["phase"]?.jsonPrimitive?.contentOrNull ?: return
+                handleServerPhase(phase)
+            }
             "audio_start" -> synchronized(audioLock) {
                 currentAudioId = item["id"]?.jsonPrimitive?.contentOrNull
                 currentMime = item["mime"]?.jsonPrimitive?.contentOrNull ?: "audio/wav"
@@ -259,6 +271,23 @@ class LocalVoiceCallSession(
     }
 
     // ── 播放 ──────────────────────────────────────────────────────────
+
+    /** 服务端阶段帧：speaking 保持回复中电平；listening/barge_in 且在播时等播完再落聆听。 */
+    private fun handleServerPhase(phase: String) {
+        when (phase) {
+            "speaking" -> {
+                serverSpeaking = true
+                val playing = synchronized(playerLock) { player != null } || playbackQueue.isNotEmpty()
+                if (!playing) onRemoteLevel?.invoke(SPEAKING_HOLD_LEVEL)
+            }
+            "listening", "barge_in" -> {
+                serverSpeaking = false
+                val playing = synchronized(playerLock) { player != null } || playbackQueue.isNotEmpty()
+                if (!playing) onRemoteLevel?.invoke(0f)
+            }
+            else -> Unit
+        }
+    }
 
     private fun startPlaybackLoop() {
         playbackThread = Thread({ playbackLoop() }, "local-voice-play").apply {
@@ -315,7 +344,7 @@ class LocalVoiceCallSession(
             // 录音/播放器状态变化后路由可能被系统重置；每次开播前重新落一次路由
             applyAudioRoute()
             mp.start()
-            onRemoteLevel?.invoke(0.6f)
+            onRemoteLevel?.invoke(PLAYING_LEVEL)
             while (latch.count > 0 && playbackGeneration.get() == clip.generation) {
                 if (latch.await(50, TimeUnit.MILLISECONDS)) break
             }
@@ -325,7 +354,8 @@ class LocalVoiceCallSession(
             }
             runCatching { mp.stop() }
             runCatching { mp.release() }
-            onRemoteLevel?.invoke(0f)
+            val stillActive = serverSpeaking || playbackQueue.isNotEmpty()
+            onRemoteLevel?.invoke(if (stillActive) SPEAKING_HOLD_LEVEL else 0f)
             runCatching { file.delete() }
         }
         if (!closed && playbackGeneration.get() == clip.generation) {
@@ -334,6 +364,7 @@ class LocalVoiceCallSession(
     }
 
     private fun interruptPlayback() {
+        serverSpeaking = false
         playbackGeneration.incrementAndGet()
         playbackQueue.clear()
         synchronized(audioLock) {
@@ -362,5 +393,9 @@ class LocalVoiceCallSession(
         const val SAMPLE_RATE = 16000
         /** 100ms 单声道 PCM16 字节数：16000 * 0.1 * 2 */
         const val CHUNK_BYTES = 3200
+        /** 实际播放音频时的远端电平。 */
+        const val PLAYING_LEVEL = 0.6f
+        /** 服务端 speaking 但暂无音频（TTS 合成中/句间）的保持电平（高于 Speaking 判定阈 0.08）。 */
+        const val SPEAKING_HOLD_LEVEL = 0.12f
     }
 }

@@ -69,7 +69,12 @@ class LiveVoiceSessionController(
             Phase.Idle, Phase.Error -> VoiceWavePhase.Idle
             Phase.Connecting -> VoiceWavePhase.Thinking
             Phase.Active ->
-                if (System.currentTimeMillis() - lastRemoteActiveAtMs < REMOTE_HOLD_MS) {
+                // 电平持续高于阈值也视为 Speaking：LocalVoiceCallSession 在服务端
+                // state=speaking 期间保持一个小电平（TTS 合成间隙不回落到 0），
+                // 避免填充语播完后到正文音频到达之间 UI 闪回「聆听中」。
+                if (remoteLevel >= REMOTE_ACTIVE_LEVEL ||
+                    System.currentTimeMillis() - lastRemoteActiveAtMs < REMOTE_HOLD_MS
+                ) {
                     VoiceWavePhase.Speaking(remoteLevel)
                 } else {
                     VoiceWavePhase.Listening(remoteLevel)
