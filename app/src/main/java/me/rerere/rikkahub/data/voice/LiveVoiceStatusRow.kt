@@ -84,7 +84,8 @@ fun LiveVoiceStatusRow(
         )
         if (phase == LiveVoiceSessionController.Phase.Active) {
             Text(
-                text = if (speakerOn) "听筒" else "扬声器",
+                // 展示当前输出路由（点按切换）；切换后文案随之变化，避免误以为仍是听筒
+                text = if (speakerOn) "扬声器" else "听筒",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (speakerOn) {
                     MaterialTheme.colorScheme.primary

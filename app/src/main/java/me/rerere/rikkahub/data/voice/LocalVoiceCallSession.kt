@@ -113,9 +113,9 @@ class LocalVoiceCallSession(
                     }
                 }
             }
-            runCatching { audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION }
-            applyAudioRoute()
+            VoiceAudioRoute.apply(audioManager, speakerOn)
             startCapture()
+            VoiceAudioRoute.apply(audioManager, speakerOn)
             startPlaybackLoop()
         } catch (t: Throwable) {
             close()
@@ -133,7 +133,7 @@ class LocalVoiceCallSession(
     }
 
     private fun applyAudioRoute() {
-        runCatching { audioManager?.isSpeakerphoneOn = speakerOn }
+        VoiceAudioRoute.apply(audioManager, speakerOn)
     }
 
     /** 本地协议不走 Live 事件通道；委托由服务端在 voice_call 流内直接完成。 */
@@ -160,8 +160,7 @@ class LocalVoiceCallSession(
         streamId = null
         runCatching { wsClient?.disconnect() }
         wsClient = null
-        runCatching { audioManager?.isSpeakerphoneOn = false }
-        runCatching { audioManager?.mode = AudioManager.MODE_NORMAL }
+        VoiceAudioRoute.reset(audioManager)
     }
 
     // ── 采集 ──────────────────────────────────────────────────────────
@@ -313,6 +312,8 @@ class LocalVoiceCallSession(
                 }
             }
             if (stale) return
+            // 录音/播放器状态变化后路由可能被系统重置；每次开播前重新落一次路由
+            applyAudioRoute()
             mp.start()
             onRemoteLevel?.invoke(0.6f)
             while (latch.count > 0 && playbackGeneration.get() == clip.generation) {

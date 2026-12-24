@@ -138,6 +138,7 @@ class LiveVoiceSession(
                 setRemoteAnswer(answer)
                 withTimeout(timeoutMs) { connected.await() }
             }
+            VoiceAudioRoute.apply(audioManager, false)
         } catch (t: Throwable) {
             close()
             throw t
@@ -278,10 +279,7 @@ class LiveVoiceSession(
 
     /** 音频输出路由（true = 扬声器外放，false = 听筒）。 */
     override fun setSpeakerOn(on: Boolean) {
-        runCatching {
-            audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
-            audioManager?.isSpeakerphoneOn = on
-        }
+        VoiceAudioRoute.apply(audioManager, on)
     }
 
     /** 经 Live 事件通道回发文本（委托结果回填）；通道未开 / 已关返回 false。 */
@@ -311,10 +309,7 @@ class LiveVoiceSession(
         factory?.dispose()
         factory = null
         eglBase.release()
-        runCatching {
-            audioManager?.isSpeakerphoneOn = false
-            audioManager?.mode = AudioManager.MODE_NORMAL
-        }
+        VoiceAudioRoute.reset(audioManager)
     }
 
     private open class SdpObserverAdapter : SdpObserver {
