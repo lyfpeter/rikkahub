@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.utils
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,6 +10,10 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,12 +27,14 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.rerere.common.http.await
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.UPDATE_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.service.LyfclawCapabilitiesClient
 import okhttp3.OkHttpClient
@@ -36,12 +43,16 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val API_URL = "https://updates.rikka-ai.com/"
+private const val UPDATE_INSTALL_NOTIFICATION_ID = 71023
 
 /** 客户端「立即更新」的下载 / 安装状态（UpdateCard 据此展示进度并禁用重复点击）。 */
 sealed interface UpdateDownloadState {
     data object Idle : UpdateDownloadState
     data class Downloading(val fileName: String, val progress: Int) : UpdateDownloadState
     data object Installing : UpdateDownloadState
+
+    /** 安装包已下载完成，但下载结束时应用不在前台（锁屏/切换应用），系统会拦截后台弹出安装器。 */
+    data class InstallPending(val fileName: String) : UpdateDownloadState
     data class Failed(val message: String) : UpdateDownloadState
 }
 
@@ -61,6 +72,26 @@ class UpdateChecker(
     val downloadState: StateFlow<UpdateDownloadState> = _downloadState
 
     private val downloadInFlight = AtomicBoolean(false)
+
+    /** 已完整下载的安装包。 */
+    private data class ReadyApk(val file: File, val version: String, val downloadName: String)
+
+    /** 因应用在后台而未能弹出安装器的待安装包，回到前台时自动补拉起。 */
+    private var pendingInstall: ReadyApk? = null
+    private var pendingInstallContext: Context? = null
+
+    init {
+        // 回到前台时补拉起被系统后台启动限制拦截的安装器（ProcessLifecycleOwner 需在主线程使用）
+        appScope.launch {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(
+                LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_START) {
+                        resumePendingInstall()
+                    }
+                }
+            )
+        }
+    }
 
     /**
      * 更新检查源指纹：只在 lyfclaw 开关 / 地址 / token 或手动刷新变化时才改变，
@@ -147,56 +178,30 @@ class UpdateChecker(
      * 不走系统 DownloadManager：那条路要求用户再去点通知栏才能安装，做不到「点更新按钮就更新」。
      * 下载走应用内 OkHttp（带 Bearer 兜底；自托管直链本身是时效签名），落到应用缓存目录后用
      * [FileProvider] 交给系统包安装器；未授予「安装未知应用」权限时先引导到系统设置页。
+     *
+     * 已经完整下载过的同一版本会直接复用缓存安装包，不再重复下载 67MB 的 APK。
      */
-    fun downloadUpdate(context: Context, download: UpdateDownload) {
+    fun downloadUpdate(context: Context, download: UpdateDownload, version: String) {
         val appContext = context.applicationContext
         if (!ensureInstallPermission(appContext)) return
         if (!downloadInFlight.compareAndSet(false, true)) return
-        _downloadState.value = UpdateDownloadState.Downloading(download.name, 0)
-        appScope.launch(Dispatchers.IO) {
-            var file: File? = null
+        // 待安装状态下的点击直接走「复缓存 → 拉起安装器」，不闪回下载文案
+        if (_downloadState.value !is UpdateDownloadState.InstallPending) {
+            _downloadState.value = UpdateDownloadState.Downloading(download.name, 0)
+        }
+        appScope.launch {
             try {
-                val builder = Request.Builder().url(download.url)
-                val token = runCatching { settingsStore.settingsFlow.value.lyfclawToken }.getOrNull()
-                if (!token.isNullOrBlank()) {
-                    builder.addHeader("Authorization", "Bearer $token")
-                }
-                client.newCall(builder.build()).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IllegalStateException("HTTP ${response.code}")
+                val ready = withContext(Dispatchers.IO) {
+                    findCachedApk(appContext, download, version)
+                } ?: run {
+                    val file = withContext(Dispatchers.IO) {
+                        downloadApk(appContext, download, version)
                     }
-                    val body = response.body ?: throw IllegalStateException("empty body")
-                    val dir = File(appContext.cacheDir, "updates").apply { mkdirs() }
-                    val safeName = File(download.name).name.ifBlank { "update.apk" }
-                    val target = File(dir, safeName)
-                    file = target
-                    val total = body.contentLength()
-                    var copied = 0L
-                    body.byteStream().use { input ->
-                        target.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                output.write(buffer, 0, read)
-                                copied += read
-                                val progress = if (total > 0) {
-                                    ((copied * 100) / total).toInt().coerceIn(0, 100)
-                                } else {
-                                    -1
-                                }
-                                _downloadState.value =
-                                    UpdateDownloadState.Downloading(download.name, progress)
-                            }
-                        }
-                    }
-                    if (copied <= 0L) throw IllegalStateException("empty download")
+                    ReadyApk(file, version, download.name)
                 }
-                _downloadState.value = UpdateDownloadState.Installing
-                installApk(appContext, requireNotNull(file) { "download file missing" })
-                if (_downloadState.value is UpdateDownloadState.Installing) {
-                    _downloadState.value = UpdateDownloadState.Idle
-                }
+                installDownloadedApk(appContext, ready)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _downloadState.value = UpdateDownloadState.Failed(e.message ?: "download failed")
                 runOnMain {
@@ -206,6 +211,91 @@ class UpdateChecker(
                 downloadInFlight.set(false)
             }
         }
+    }
+
+    private fun updatesDir(appContext: Context): File =
+        File(appContext.cacheDir, "updates").apply { mkdirs() }
+
+    private fun safeApkName(download: UpdateDownload): String =
+        File(download.name).name.ifBlank { "update.apk" }
+
+    private fun cacheKey(download: UpdateDownload, version: String): String =
+        "$version|${download.name}"
+
+    /** 下载到 `.part` 临时文件再原子改名，避免中断下载留下半截 APK 被安装器读取。 */
+    private fun downloadApk(appContext: Context, download: UpdateDownload, version: String): File {
+        val builder = Request.Builder().url(download.url)
+        val token = runCatching { settingsStore.settingsFlow.value.lyfclawToken }.getOrNull()
+        if (!token.isNullOrBlank()) {
+            builder.addHeader("Authorization", "Bearer $token")
+        }
+        return client.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("HTTP ${response.code}")
+            }
+            val body = response.body ?: throw IllegalStateException("empty body")
+            val dir = updatesDir(appContext)
+            val safeName = safeApkName(download)
+            val target = File(dir, safeName)
+            val part = File(dir, "$safeName.part")
+            val marker = File(dir, "$safeName.version")
+            runCatching { part.delete() }
+            try {
+                val total = body.contentLength()
+                var copied = 0L
+                body.byteStream().use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            copied += read
+                            val progress = if (total > 0) {
+                                ((copied * 100) / total).toInt().coerceIn(0, 100)
+                            } else {
+                                -1
+                            }
+                            _downloadState.value =
+                                UpdateDownloadState.Downloading(download.name, progress)
+                        }
+                    }
+                }
+                if (copied <= 0L) throw IllegalStateException("empty download")
+                if (total > 0 && copied != total) throw IllegalStateException("incomplete download")
+                if (target.exists()) target.delete()
+                if (!part.renameTo(target)) {
+                    part.copyTo(target, overwrite = true)
+                }
+                marker.writeText(cacheKey(download, version))
+                // 只保留当前版本安装包，避免缓存目录堆积旧版本几十 MB 的 APK
+                dir.listFiles()?.forEach { f ->
+                    if (f != target && f != part && f != marker) {
+                        f.delete()
+                    }
+                }
+                target
+            } finally {
+                if (part.exists()) part.delete()
+            }
+        }
+    }
+
+    /** 读取同一版本已完整下载的缓存安装包（进程被杀后依然有效）。 */
+    private fun findCachedApk(
+        appContext: Context,
+        download: UpdateDownload,
+        version: String,
+    ): ReadyApk? {
+        val dir = updatesDir(appContext)
+        val safeName = safeApkName(download)
+        val apk = File(dir, safeName)
+        if (!apk.isFile || apk.length() <= 0L) return null
+        val recorded = runCatching {
+            File(dir, "$safeName.version").readText().trim()
+        }.getOrNull()
+        if (recorded != cacheKey(download, version)) return null
+        return ReadyApk(apk, version, download.name)
     }
 
     private fun ensureInstallPermission(appContext: Context): Boolean {
@@ -226,21 +316,91 @@ class UpdateChecker(
         return false
     }
 
-    private fun installApk(appContext: Context, file: File) {
+    private suspend fun installDownloadedApk(appContext: Context, ready: ReadyApk) {
+        withContext(Dispatchers.Main.immediate) {
+            if (!isAppInForeground()) {
+                // Android 10+ 会拦截后台/锁屏状态下的 startActivity，直接拉起安装器会静默失败。
+                // 挂起为「待安装」并给出通知，用户回到应用或被通知唤起时再自动拉起安装器。
+                pendingInstall = ready
+                pendingInstallContext = appContext
+                _downloadState.value = UpdateDownloadState.InstallPending(ready.downloadName)
+                postInstallNotification(appContext)
+                return@withContext
+            }
+            installNow(appContext, ready)
+        }
+    }
+
+    /** 应用回到前台时，补拉起上次因后台限制而未弹出的安装器。 */
+    private fun resumePendingInstall() {
+        val ready = pendingInstall ?: return
+        val appContext = pendingInstallContext ?: return
+        if (_downloadState.value !is UpdateDownloadState.InstallPending) {
+            pendingInstall = null
+            pendingInstallContext = null
+            return
+        }
+        installNow(appContext, ready)
+    }
+
+    /** 必须在主线程调用。 */
+    private fun installNow(appContext: Context, ready: ReadyApk) {
+        _downloadState.value = UpdateDownloadState.Installing
+        if (!ensureInstallPermission(appContext)) {
+            pendingInstall = null
+            pendingInstallContext = null
+            _downloadState.value = UpdateDownloadState.Idle
+            return
+        }
+        val failure = runCatching {
+            appContext.startActivity(buildInstallIntent(appContext, ready.file))
+        }.exceptionOrNull()
+        pendingInstall = null
+        pendingInstallContext = null
+        NotificationUtil.cancel(appContext, UPDATE_INSTALL_NOTIFICATION_ID)
+        if (failure != null) {
+            _downloadState.value = UpdateDownloadState.Failed(failure.message ?: "install failed")
+            Toast.makeText(appContext, "Failed to install update", Toast.LENGTH_SHORT).show()
+        } else {
+            _downloadState.value = UpdateDownloadState.Idle
+        }
+    }
+
+    private fun buildInstallIntent(appContext: Context, file: File): Intent {
         val uri = FileProvider.getUriForFile(
             appContext,
             "${appContext.packageName}.fileprovider",
             file,
         )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
+        return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runOnMain {
-            runCatching { appContext.startActivity(intent) }.onFailure {
-                _downloadState.value = UpdateDownloadState.Failed(it.message ?: "install failed")
-                Toast.makeText(appContext, "Failed to install update", Toast.LENGTH_SHORT).show()
-            }
+    }
+
+    private fun isAppInForeground(): Boolean =
+        ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+    private fun postInstallNotification(appContext: Context) {
+        val launchIntent = appContext.packageManager
+            .getLaunchIntentForPackage(appContext.packageName) ?: return
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            UPDATE_INSTALL_NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        NotificationUtil.notify(
+            context = appContext,
+            channelId = UPDATE_NOTIFICATION_CHANNEL_ID,
+            notificationId = UPDATE_INSTALL_NOTIFICATION_ID,
+        ) {
+            title = appContext.getString(R.string.update_card_install_ready_title)
+            content = appContext.getString(R.string.update_card_install_ready_content)
+            smallIcon = R.drawable.ic_stat_rikkahub
+            autoCancel = true
+            contentIntent = pendingIntent
+            useDefaults = true
         }
     }
 

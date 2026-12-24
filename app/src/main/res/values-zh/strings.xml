@@ -1127,6 +1127,12 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="translator_page_translate">翻译</string>
   <string name="tts">语音</string>
   <string name="unpin_chat">取消置顶聊天</string>
+  <string name="update_card_install_now">立即安装</string>
+  <string name="update_card_installing">正在安装…</string>
+  <string name="update_card_install_ready_hint">安装包已下载完成，点击「立即安装」</string>
+  <string name="update_card_install_ready_title">更新已就绪</string>
+  <string name="update_card_install_ready_content">新版本安装包已下载完成，点击打开应用并安装</string>
+  <string name="notification_channel_app_update">应用更新</string>
   <string name="update_card_check_failed">检查更新失败</string>
   <string name="update_card_close">关闭</string>
   <string name="update_card_downloading">正在下载…</string>

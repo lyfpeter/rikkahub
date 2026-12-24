@@ -46,6 +46,7 @@ private const val TAG = "RikkaHubApp"
 const val CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID = "chat_completed"
 const val CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID = "chat_live_update"
 const val LYFCLAW_PUSH_NOTIFICATION_CHANNEL_ID = "lyfclaw_push"
+const val UPDATE_NOTIFICATION_CHANNEL_ID = "app_update"
 
 class RikkaHubApp : Application() {
     override fun onCreate() {
@@ -168,6 +169,12 @@ class RikkaHubApp : Application() {
             .setVibrationEnabled(true)
             .build()
         notificationManager.createNotificationChannel(lyfclawPushChannel)
+        val updateChannel = NotificationChannelCompat
+            .Builder(UPDATE_NOTIFICATION_CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_HIGH)
+            .setName(getString(R.string.notification_channel_app_update))
+            .setVibrationEnabled(true)
+            .build()
+        notificationManager.createNotificationChannel(updateChannel)
     }
 
     override fun onTerminate() {

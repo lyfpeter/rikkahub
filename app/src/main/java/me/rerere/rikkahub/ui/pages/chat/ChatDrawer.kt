@@ -243,7 +243,7 @@ fun ChatDrawerContent(
                 UpdateCard(
                     state = updateState,
                     downloadState = updateDownloadState,
-                    onDownload = { vm.updateChecker.downloadUpdate(context, it) },
+                    onDownload = { download, version -> vm.updateChecker.downloadUpdate(context, download, version) },
                 )
             }
 

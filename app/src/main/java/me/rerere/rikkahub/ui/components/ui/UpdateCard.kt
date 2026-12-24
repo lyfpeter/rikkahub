@@ -58,7 +58,7 @@ import kotlin.time.toJavaInstant
 fun UpdateCard(
     state: UiState<UpdateInfo>,
     downloadState: UpdateDownloadState,
-    onDownload: (UpdateDownload) -> Unit,
+    onDownload: (UpdateDownload, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -135,14 +135,18 @@ fun UpdateCard(
                         val busy = downloadState is UpdateDownloadState.Downloading ||
                             downloadState is UpdateDownloadState.Installing
                         FilledTonalButton(
-                            onClick = { onDownload(preferred) },
+                            onClick = { onDownload(preferred, info.version) },
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 text = when (downloadState) {
-                                    is UpdateDownloadState.Downloading, UpdateDownloadState.Installing ->
+                                    is UpdateDownloadState.Downloading ->
                                         stringResource(R.string.update_card_downloading)
+                                    is UpdateDownloadState.Installing ->
+                                        stringResource(R.string.update_card_installing)
+                                    is UpdateDownloadState.InstallPending ->
+                                        stringResource(R.string.update_card_install_now)
                                     else -> stringResource(R.string.update_card_update_now)
                                 }
                             )
@@ -158,6 +162,10 @@ fun UpdateCard(
                                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 }
                             }
+                            is UpdateDownloadState.InstallPending -> Text(
+                                text = stringResource(R.string.update_card_install_ready_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                             is UpdateDownloadState.Failed -> Text(
                                 text = downloadState.message,
                                 style = MaterialTheme.typography.bodySmall,
@@ -171,7 +179,7 @@ fun UpdateCard(
         }
         if (showDetail) {
             val downloadHandler = useThrottle<UpdateDownload>(500) { item ->
-                onDownload(item)
+                onDownload(item, info.version)
                 showDetail = false
                 toaster.show(context.getString(R.string.update_card_downloading), type = ToastType.Info)
             }

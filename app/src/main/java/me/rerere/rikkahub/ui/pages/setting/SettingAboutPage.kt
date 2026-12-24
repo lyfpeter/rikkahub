@@ -221,7 +221,7 @@ fun SettingAboutPage() {
                             UpdateCard(
                                 state = updateState,
                                 downloadState = updateDownloadState,
-                                onDownload = { checker.downloadUpdate(context, it) },
+                                onDownload = { download, version -> checker.downloadUpdate(context, download, version) },
                             )
                             OutlinedButton(
                                 onClick = { me.rerere.rikkahub.utils.AppLogExporter.share(context) },
