@@ -409,6 +409,7 @@ private fun ChatPageContent(
                             botLabel = latestSetting.lyfclawBotLabel,
                             onError = onError,
                             onRemoteLevel = { level -> controllerRef?.onRemoteLevel(level) },
+                            onServerPhase = { phase -> controllerRef?.onServerPhase(phase) },
                         )
                     }
                 },

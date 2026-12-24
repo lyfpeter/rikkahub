@@ -59,6 +59,10 @@ class LiveVoiceSessionController(
     /** 播放静默阈值：低于它视为对方未在说话（Listening 态判定）。 */
     private var lastRemoteActiveAtMs = 0L
 
+    /** 服务端 state=thinking：断句后 Agent 处理中，UI 立即显示「思考中」而非等到出声。 */
+    var remoteThinking by mutableStateOf(false)
+        private set
+
     /**
      * 当前**波形相位**（四相可视化模型，见 [VoiceWavePhase]）：
      * Idle/Error → Idle；Connecting → Thinking；Active → 按远端电平分
@@ -68,17 +72,18 @@ class LiveVoiceSessionController(
         get() = when (phase) {
             Phase.Idle, Phase.Error -> VoiceWavePhase.Idle
             Phase.Connecting -> VoiceWavePhase.Thinking
-            Phase.Active ->
+            Phase.Active -> {
                 // 电平持续高于阈值也视为 Speaking：LocalVoiceCallSession 在服务端
                 // state=speaking 期间保持一个小电平（TTS 合成间隙不回落到 0），
                 // 避免填充语播完后到正文音频到达之间 UI 闪回「聆听中」。
-                if (remoteLevel >= REMOTE_ACTIVE_LEVEL ||
+                val speaking = remoteLevel >= REMOTE_ACTIVE_LEVEL ||
                     System.currentTimeMillis() - lastRemoteActiveAtMs < REMOTE_HOLD_MS
-                ) {
-                    VoiceWavePhase.Speaking(remoteLevel)
-                } else {
-                    VoiceWavePhase.Listening(remoteLevel)
+                when {
+                    speaking -> VoiceWavePhase.Speaking(remoteLevel)
+                    remoteThinking -> VoiceWavePhase.Thinking
+                    else -> VoiceWavePhase.Listening(remoteLevel)
                 }
+            }
         }
 
     private var session: LiveVoiceSessionApi? = null
@@ -160,6 +165,11 @@ class LiveVoiceSessionController(
         }
     }
 
+    /** 服务端语音阶段帧（thinking/speaking/listening/barge_in）：thinking 驱动「思考中」态。 */
+    fun onServerPhase(phase: String) {
+        remoteThinking = phase == "thinking"
+    }
+
     /** Live 事件入口（session.onEvent 直通）；桥未接时缓冲不丢。 */
     fun onLiveEvent(raw: String) {
         val bridge = delegateBridge
@@ -183,6 +193,7 @@ class LiveVoiceSessionController(
         speakerOn = false
         remoteLevel = 0f
         lastRemoteActiveAtMs = 0L
+        remoteThinking = false
         phase = Phase.Idle
     }
 

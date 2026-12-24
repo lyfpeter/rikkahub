@@ -128,6 +128,7 @@ private fun statusText(
     phase == LiveVoiceSessionController.Phase.Connecting -> "连接中…"
     phase == LiveVoiceSessionController.Phase.Error -> (errorMessage ?: "通话已断开")
     micMuted -> "通话中（已静音）%d:%02d".format(elapsedSec / 60, elapsedSec % 60)
+    wavePhase is VoiceWavePhase.Thinking -> "思考中 %d:%02d".format(elapsedSec / 60, elapsedSec % 60)
     wavePhase is VoiceWavePhase.Speaking -> "回复中 %d:%02d".format(elapsedSec / 60, elapsedSec % 60)
     else -> "聆听中 %d:%02d".format(elapsedSec / 60, elapsedSec % 60)
 }

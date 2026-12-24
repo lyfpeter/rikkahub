@@ -49,6 +49,7 @@ class LocalVoiceCallSession(
     private val botLabel: String,
     private val onError: ((String) -> Unit)? = null,
     private val onRemoteLevel: ((Float) -> Unit)? = null,
+    private val onServerPhase: ((String) -> Unit)? = null,
 ) : LiveVoiceSessionApi, Closeable {
 
     private val appContext = context.applicationContext
@@ -371,6 +372,7 @@ class LocalVoiceCallSession(
 
     /** 服务端阶段帧：speaking 保持回复中电平；listening/barge_in 且在播时等播完再落聆听。 */
     private fun handleServerPhase(phase: String) {
+        onServerPhase?.invoke(phase)
         when (phase) {
             "speaking" -> {
                 serverSpeaking = true
