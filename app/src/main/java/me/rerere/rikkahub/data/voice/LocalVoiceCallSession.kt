@@ -76,6 +76,10 @@ class LocalVoiceCallSession(
     @Volatile
     private var serverSpeaking = false
 
+    /** 客户端本地打断累计（ms）与已触发打断的播放 generation（防重复发送）。 */
+    private var bargeAccumMs = 0
+    private var lastBargeGeneration = -1L
+
     // ── 录音 ──────────────────────────────────────────────────────────
     private var audioRecord: AudioRecord? = null
     private var recordThread: Thread? = null
@@ -207,6 +211,7 @@ class LocalVoiceCallSession(
                 continue
             }
             if (micMuted) continue
+            maybeBargeIn(buffer, read)
             val ws = wsClient
             val sid = streamId
             if (ws == null || sid == null) continue
@@ -221,6 +226,50 @@ class LocalVoiceCallSession(
     }
 
     // ── 服务端事件 ────────────────────────────────────────────────────
+
+    /**
+     * 客户端本地打断：播放期间麦克风检测到本人持续说话，主动发 interrupt 帧。
+     * 不依赖服务端能量检测（播放期服务端可能收不到/低估上行音频），保证可打断。
+     * 扬声器外放时提高阈值，避免把播放回声误判为打断。
+     */
+    private fun maybeBargeIn(buffer: ByteArray, read: Int) {
+        val playing = synchronized(playerLock) { player != null } || playbackQueue.isNotEmpty()
+        if (!playing) {
+            bargeAccumMs = 0
+            return
+        }
+        val threshold = if (speakerOn) BARGE_LEVEL_SPEAKER else BARGE_LEVEL_EARPIECE
+        if (pcmRms(buffer, read) < threshold) {
+            bargeAccumMs = 0
+            return
+        }
+        bargeAccumMs += (read * 1000L / (SAMPLE_RATE * 2)).toInt()
+        val gen = playbackGeneration.get()
+        if (bargeAccumMs >= BARGE_CONFIRM_MS && gen != lastBargeGeneration) {
+            lastBargeGeneration = gen
+            bargeAccumMs = 0
+            val ws = wsClient ?: return
+            val sid = streamId ?: return
+            val frame = buildJsonObject { put("kind", "interrupt") }
+            runCatching { ws.sendData(sid, frame.toString()) }
+        }
+    }
+
+    /** PCM16 小端 buffer 的归一化 RMS（0..1）。 */
+    private fun pcmRms(buffer: ByteArray, read: Int): Float {
+        var sum = 0.0
+        var n = 0
+        var i = 0
+        while (i + 1 < read) {
+            val s = ((buffer[i].toInt() and 0xff) or (buffer[i + 1].toInt() shl 8)).toShort().toInt()
+            val v = s / 32768.0
+            sum += v * v
+            n++
+            i += 2
+        }
+        if (n == 0) return 0f
+        return kotlin.math.sqrt(sum / n).toFloat()
+    }
 
     private fun handleItem(item: JsonObject) {
         val kind = item["kind"]?.jsonPrimitive?.contentOrNull ?: return
@@ -397,5 +446,10 @@ class LocalVoiceCallSession(
         const val PLAYING_LEVEL = 0.6f
         /** 服务端 speaking 但暂无音频（TTS 合成中/句间）的保持电平（高于 Speaking 判定阈 0.08）。 */
         const val SPEAKING_HOLD_LEVEL = 0.12f
+        /** 本地打断能量阈：听筒 / 扬声器（外放抬高防回声误触）。 */
+        const val BARGE_LEVEL_EARPIECE = 0.03f
+        const val BARGE_LEVEL_SPEAKER = 0.06f
+        /** 本地打断确认时长（ms）。 */
+        const val BARGE_CONFIRM_MS = 200
     }
 }
